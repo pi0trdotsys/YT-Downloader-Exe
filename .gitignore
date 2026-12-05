@@ -84,3 +84,18 @@ coverage.xml
 *.DS_Store
 *.~lock.*
 Thumbs.db
+
+# --- PyInstaller / Python intermediates (the built exe in dist/ stays tracked) ---
+build/
+**/build/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+*.swp
+*~
