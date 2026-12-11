@@ -21,7 +21,7 @@
 ## Tech stack
 
 - Python 3 with [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-- Tkinter GUI (`yt-downloader-GUI.py`) with Pillow for images; download logic lives in `downloader.py`
+- Tkinter GUI (`yt-downloader-GUI.py`, custom dark theme drawn on canvases, HiDPI-aware); download logic lives in `downloader.py`
 - PyInstaller (`.spec` files) to build the Windows executables
 - A console version is in `YT-downloader/yt.py` (`python YT-downloader/yt.py URL -f mp3 -o DIR`), sharing `downloader.py` with the GUI
 - Ruff for linting, GitHub Actions for CI and for building release executables
@@ -49,7 +49,7 @@ To build and run the project from source or make any modifications, you'll need:
    pip install -r requirements.txt
    ```
 
-The GUI also imports Pillow (`PIL`) and Tkinter. [ffmpeg](https://ffmpeg.org/) must be on your `PATH` (needed for MP3 conversion and for merging MP4 video and audio).
+The GUI uses Tkinter (bundled with Python). [ffmpeg](https://ffmpeg.org/) must be on your `PATH` (needed for MP3 conversion and for merging MP4 video and audio).
 
 Run the app with `python yt-downloader-GUI.py` and the tests with `python -m unittest discover -s tests`.
 

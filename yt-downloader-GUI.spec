@@ -5,7 +5,7 @@ a = Analysis(
     ['yt-downloader-GUI.py'],
     pathex=[],
     binaries=[],
-    datas=[('bg.jpg', '.'), ('button4.png', '.')],
+    datas=[('yt_2.ico', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
