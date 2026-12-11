@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -87,12 +88,23 @@ class CancelTests(unittest.TestCase):
             self.assertEqual(downloader.download("u", "mp4", "out"), "My video")
 
 
-def make_zip(tools=("ffmpeg.exe", "ffprobe.exe")):
+def make_zip(tools=downloader.FFMPEG_TOOLS):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for tool in tools:
             zf.writestr(f"ffmpeg-x/bin/{tool}", b"binary:" + tool.encode())
         zf.writestr("ffmpeg-x/../evil.txt", b"never extracted")
+    return buf.getvalue()
+
+
+def make_tar_xz(tools=downloader.FFMPEG_TOOLS):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as tf:
+        for tool in tools:
+            data = b"binary:" + tool.encode()
+            info = tarfile.TarInfo(f"ffmpeg-x/bin/{tool}")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
 
@@ -121,22 +133,58 @@ class FfmpegInstallTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_address[1]}/"
 
-    def install(self, archive, checksum=None, **kwargs):
+    def install(self, archive, checksum=None, name=None, **kwargs):
+        name = name or self.NAME
         digest = checksum or hashlib.sha256(archive).hexdigest()
-        url = self.serve({self.NAME: archive,
-                          "checksums.sha256": f"{digest}  {self.NAME}\n".encode()})
+        url = self.serve({name: archive,
+                          "checksums.sha256": f"{digest}  {name}\n".encode()})
         target = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, target, True)
         return target, lambda: downloader.install_ffmpeg(
-            base_url=url, target_dir=target, archive_name=self.NAME, **kwargs
+            base_url=url, target_dir=target, archive_name=name, **kwargs
         )
 
     def test_installs_only_the_two_tools(self):
         calls = []
         _, run = self.install(make_zip(), on_progress=lambda *a: calls.append(a))
         result = run()
-        self.assertEqual(sorted(os.listdir(result)), ["ffmpeg.exe", "ffprobe.exe"])
+        self.assertEqual(sorted(os.listdir(result)), sorted(downloader.FFMPEG_TOOLS))
         self.assertTrue(calls and calls[-1][0] == 100.0)
+
+    def test_installs_from_tar_xz(self):
+        _, run = self.install(make_tar_xz(), name="test-build.tar.xz")
+        result = run()
+        self.assertEqual(sorted(os.listdir(result)), sorted(downloader.FFMPEG_TOOLS))
+
+    def test_tar_xz_without_ffprobe_is_rejected(self):
+        _, run = self.install(make_tar_xz(tools=downloader.FFMPEG_TOOLS[:1]),
+                              name="test-build.tar.xz")
+        with self.assertRaises(downloader.FfmpegSetupError):
+            run()
+
+    def test_macos_has_no_auto_download(self):
+        from unittest import mock
+
+        with mock.patch.object(downloader.sys, "platform", "darwin"):
+            self.assertIsNone(downloader._ffmpeg_archive_name())
+            with self.assertRaises(downloader.FfmpegSetupError) as ctx:
+                downloader.install_ffmpeg()
+        self.assertIn("brew install ffmpeg", str(ctx.exception))
+
+    def test_archive_names_per_platform(self):
+        from unittest import mock
+
+        cases = [
+            ("win32", "AMD64", "ffmpeg-master-latest-win64-gpl.zip"),
+            ("win32", "ARM64", "ffmpeg-master-latest-winarm64-gpl.zip"),
+            ("linux", "x86_64", "ffmpeg-master-latest-linux64-gpl.tar.xz"),
+            ("linux", "aarch64", "ffmpeg-master-latest-linuxarm64-gpl.tar.xz"),
+            ("linux", "riscv64", None),
+        ]
+        for plat, machine, expected in cases:
+            with mock.patch.object(downloader.sys, "platform", plat), \
+                    mock.patch.object(downloader.platform, "machine", return_value=machine):
+                self.assertEqual(downloader._ffmpeg_archive_name(), expected, (plat, machine))
 
     def test_bad_checksum_is_rejected(self):
         target, run = self.install(make_zip(), checksum="0" * 64)
@@ -166,6 +214,78 @@ class FfmpegInstallTests(unittest.TestCase):
             open(os.path.join(folder, tool), "wb").close()
         with mock.patch.object(downloader, "ffmpeg_install_dir", return_value=folder):
             self.assertEqual(downloader.find_ffmpeg(), folder)
+
+
+class QualityAndUrlTests(unittest.TestCase):
+    def test_mp3_quality(self):
+        opts = downloader.build_options("mp3", "out", quality="320")
+        self.assertEqual(opts["postprocessors"][0]["preferredquality"], "320")
+
+    def test_mp4_height_cap_and_container(self):
+        opts = downloader.build_options("mp4", "out", quality="720")
+        self.assertIn("height<=?720", opts["format"])
+        self.assertEqual(opts["merge_output_format"], "mp4")
+        best = downloader.build_options("mp4", "out")
+        self.assertNotIn("height", best["format"])
+
+    def test_format_selectors_are_valid_for_yt_dlp(self):
+        for quality in downloader.MP4_QUALITIES:
+            opts = downloader.build_options("mp4", "out", quality=quality)
+            with downloader.yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+                self.assertTrue(callable(ydl.build_format_selector(opts["format"])))
+
+    def test_invalid_quality(self):
+        with self.assertRaises(ValueError):
+            downloader.build_options("mp3", "out", quality="720")
+        with self.assertRaises(ValueError):
+            downloader.build_options("mp4", "out", quality="320")
+
+    def test_playlists_are_never_expanded(self):
+        self.assertTrue(downloader.build_options("mp4", "out")["noplaylist"])
+
+    def test_looks_like_url(self):
+        for good in ("https://www.youtube.com/watch?v=abc", "youtu.be/abc",
+                     "http://example.org/a.mp4", "https://x.com:8080/p?q=1#f",
+                     "http://127.0.0.1:8000/clip.mp4", "localhost:3000/x"):
+            self.assertTrue(downloader.looks_like_url(good), good)
+        for bad in ("", "hello", "not a link", "https://", "foo.", "a b.com"):
+            self.assertFalse(downloader.looks_like_url(bad), bad)
+
+    def test_normalize_url(self):
+        self.assertEqual(downloader.normalize_url(" youtu.be/abc "), "https://youtu.be/abc")
+        self.assertEqual(downloader.normalize_url("http://a.io/x"), "http://a.io/x")
+
+    def test_is_youtube_url(self):
+        self.assertTrue(downloader.is_youtube_url("https://music.youtube.com/watch?v=1"))
+        self.assertTrue(downloader.is_youtube_url("youtu.be/xyz"))
+        self.assertFalse(downloader.is_youtube_url("https://notyoutube.com/x"))
+        self.assertFalse(downloader.is_youtube_url("random text"))
+
+    def test_format_duration(self):
+        self.assertEqual(downloader.format_duration(None), "")
+        self.assertEqual(downloader.format_duration(75), "1:15")
+        self.assertEqual(downloader.format_duration(3725), "1:02:05")
+
+    def test_fetch_info(self):
+        from unittest import mock
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                assert download is False
+                return {"title": "T", "duration": 61, "channel": "Chan"}
+
+        with mock.patch.object(downloader.yt_dlp, "YoutubeDL", FakeYDL):
+            self.assertEqual(downloader.fetch_info("u"),
+                             {"title": "T", "duration": 61, "uploader": "Chan"})
 
 
 class ProgressTests(unittest.TestCase):
