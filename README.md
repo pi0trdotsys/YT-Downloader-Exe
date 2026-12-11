@@ -20,8 +20,7 @@
 
 ## Tech stack
 
-- Python 3 with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (the only entry in `requirements.txt`)
-- Tkinter GUI (`yt-downloader-GUI.py`) with Pillow for images
+- Python 3 with [yt-dlp](https://github.com/yt-dlp/yt-dlp)- Tkinter GUI (`yt-downloader-GUI.py`) with Pillow for images; download logic lives in `downloader.py`
 - PyInstaller (`.spec` files) to build the Windows executables
 - A simple console version is in `YT-downloader/yt.py`
 
@@ -35,7 +34,8 @@ No installation required. Prebuilt executables are committed in this repository,
 2. Paste the YouTube video URL into the input field.
 3. Select the desired format (MP4 or MP3).
 4. Click the "Download" button to start the process.
-5. The downloaded file will be saved in the same directory as the executable.
+5. Optionally pick the target folder with the "Save to" button (default: your Downloads folder).
+6. If a `cookies.txt` file is placed next to the executable, it is used automatically (e.g. for age-restricted videos).
 
 ### Build / run from source
 
@@ -47,7 +47,9 @@ To build and run the project from source or make any modifications, you'll need:
    pip install -r requirements.txt
    ```
 
-The GUI also imports Pillow (`PIL`) and Tkinter. Alternatively, install `yt-dlp` manually.
+The GUI also imports Pillow (`PIL`) and Tkinter. [ffmpeg](https://ffmpeg.org/) must be on your `PATH` (needed for MP3 conversion and for merging MP4 video and audio).
+
+Run the app with `python yt-downloader-GUI.py` and the tests with `python -m unittest discover -s tests`.
 
 ## Contributing
 
