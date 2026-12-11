@@ -8,15 +8,20 @@
 **YT-Downloader-Exe** is a standalone executable that allows you to download any content from YouTube in MP4 or MP3 format.
 
 <div align="center">
-    <img src="img/screenshot22.png" alt="Application Screenshot 1" width="360" style="display: inline-block;"/>
-    <img src="img/screenshot_222.png" alt="Application Screenshot 2" width="350" style="display: inline-block;"/>
+    <img src="img/gui-ready.png" alt="Ready to download" width="290"/>
+    <img src="img/gui-downloading.png" alt="Download in progress" width="290"/>
+    <img src="img/gui-done.png" alt="Download finished" width="290"/>
 </div>
 
 ## Features
 
-- **Download Videos:** Save your favorite YouTube videos in high-quality MP4 format.
-- **Extract Audio:** Download audio tracks in MP3 format for offline listening.
-- **User-Friendly Interface:** Simple and intuitive GUI for a smooth user experience.
+- **Download Videos:** Save YouTube videos in MP4 (best available video + audio, merged with ffmpeg).
+- **Extract Audio:** Download the audio track as MP3 (192 kbps).
+- **Modern interface:** Dark theme, live progress with speed and ETA, one-click Paste, Enter to start.
+- **Cancel anytime:** The Download button turns into Cancel while a download runs.
+- **Your folder:** Choose where files are saved (default: your Downloads folder), with an "Open folder" shortcut when done.
+- **Zero setup:** ffmpeg is fetched automatically on first use; `cookies.txt` is picked up if present.
+- **Console version:** `YT-downloader/yt.py` shares the same download engine.
 
 ## Tech stack
 
@@ -30,7 +35,7 @@
 
 ### Run the executable
 
-No installation required. Download `yt-downloader-GUI.exe` (GUI) or `yt.exe` (console) from the [Releases page](https://github.com/pi0trdotsys/YT-Downloader-Exe/releases). Executables are built by GitHub Actions when a `v*` tag is pushed. On the first download the app fetches [ffmpeg](https://ffmpeg.org/) once (about 200 MB, from [yt-dlp's official FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), verified with SHA-256) into `%LOCALAPPDATA%\YT-Downloader\ffmpeg`. If ffmpeg is already on your `PATH`, that copy is used instead.
+No installation required. Download `yt-downloader-GUI.exe` (GUI) or `yt.exe` (console) from the [Releases page](https://github.com/pi0trdotsys/YT-Downloader-Exe/releases). Executables are built by GitHub Actions whenever a `v*` tag is pushed. On the first download the app fetches [ffmpeg](https://ffmpeg.org/) once (about 200 MB, from [yt-dlp's official FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), verified with SHA-256) into `%LOCALAPPDATA%\YT-Downloader\ffmpeg`. If ffmpeg is already on your `PATH`, that copy is used instead.
 
 1. Open the application.
 2. Paste the YouTube video URL into the input field.
