@@ -80,8 +80,9 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: >
-          gh release create "${{ github.ref_name }}" out/*
+          gh release create "$TAG" out/*
           --repo "${{ github.repository }}"
-          --title "${{ github.ref_name }}"
+          --title "$TAG"
           --generate-notes
