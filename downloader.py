@@ -1,15 +1,29 @@
 """Download logic shared by the GUI (no Tkinter imports here)."""
 
+import hashlib
 import os
+import platform
+import shutil
 import sys
+import time
+import urllib.request
+import zipfile
 
 import yt_dlp
 
 FORMATS = ("mp3", "mp4")
 
 
+FFMPEG_RELEASE_URL = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/"
+FFMPEG_TOOLS = ("ffmpeg.exe", "ffprobe.exe")
+
+
 class Cancelled(Exception):
     """Raised when the caller asked to stop a running download."""
+
+
+class FfmpegSetupError(Exception):
+    """ffmpeg could not be downloaded or verified."""
 
 
 def resource_path(name):
@@ -34,8 +48,108 @@ def find_cookies():
     return None
 
 
+def ffmpeg_install_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(
+        os.path.expanduser("~"), ".local", "share"
+    )
+    return os.path.join(base, "YT-Downloader", "ffmpeg")
+
+
+def find_ffmpeg():
+    """Directory holding ffmpeg and ffprobe (our own copy first, then PATH), or None."""
+    local = ffmpeg_install_dir()
+    if all(os.path.isfile(os.path.join(local, tool)) for tool in FFMPEG_TOOLS):
+        return local
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if ffmpeg and ffprobe and os.path.dirname(ffmpeg) == os.path.dirname(ffprobe):
+        return os.path.dirname(ffmpeg)
+    return None
+
+
+def _ffmpeg_archive_name():
+    arch = "winarm64" if platform.machine().lower() in ("arm64", "aarch64") else "win64"
+    return f"ffmpeg-master-latest-{arch}-gpl.zip"
+
+
+def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_dir=None,
+                   archive_name=None):
+    """One-time download of ffmpeg + ffprobe into the user's data folder.
+
+    The archive comes from yt-dlp's official FFmpeg-Builds releases and is
+    verified against the checksums published next to it. Windows only.
+    Returns the directory containing the tools.
+    """
+    if base_url is None and sys.platform != "win32":
+        raise FfmpegSetupError(
+            "ffmpeg was not found. Please install it with your package manager."
+        )
+    base_url = base_url or FFMPEG_RELEASE_URL
+    target_dir = target_dir or ffmpeg_install_dir()
+    archive_name = archive_name or _ffmpeg_archive_name()
+    os.makedirs(target_dir, exist_ok=True)
+    part = os.path.join(target_dir, archive_name + ".part")
+
+    def check_cancel():
+        if cancel_event is not None and cancel_event.is_set():
+            raise Cancelled()
+
+    try:
+        try:
+            with urllib.request.urlopen(base_url + "checksums.sha256", timeout=30) as r:
+                lines = r.read().decode("utf-8", "replace").splitlines()
+            expected = next(
+                (ln.split()[0].lower() for ln in lines if ln.split()[-1:] == [archive_name]),
+                None,
+            )
+            if not expected:
+                raise FfmpegSetupError(f"No checksum published for {archive_name}.")
+
+            sha = hashlib.sha256()
+            with urllib.request.urlopen(base_url + archive_name, timeout=30) as r, \
+                    open(part, "wb") as out:
+                total = int(r.headers.get("Content-Length") or 0)
+                done, started = 0, time.monotonic()
+                while True:
+                    check_cancel()
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    sha.update(chunk)
+                    done += len(chunk)
+                    if on_progress:
+                        speed = done / max(time.monotonic() - started, 1e-6)
+                        eta = int((total - done) / speed) if total and speed else None
+                        on_progress(done * 100.0 / total if total else 0.0, speed, eta)
+        except OSError as e:  # URLError, timeouts, disk errors
+            raise FfmpegSetupError(f"Could not download ffmpeg: {e}") from e
+
+        if sha.hexdigest() != expected:
+            raise FfmpegSetupError("Downloaded ffmpeg failed its checksum check.")
+
+        try:
+            with zipfile.ZipFile(part) as zf:
+                names = {os.path.basename(n): n for n in zf.namelist()
+                         if "/bin/" in n and not n.endswith("/")}
+                for tool in FFMPEG_TOOLS:
+                    if tool not in names:
+                        raise FfmpegSetupError(f"{tool} is missing from the ffmpeg archive.")
+                for tool in FFMPEG_TOOLS:  # only these two names are ever written
+                    tmp = os.path.join(target_dir, tool + ".tmp")
+                    with zf.open(names[tool]) as src, open(tmp, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    os.replace(tmp, os.path.join(target_dir, tool))
+        except zipfile.BadZipFile as e:
+            raise FfmpegSetupError("The ffmpeg archive is corrupt.") from e
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return target_dir
+
+
 def build_options(
-    format_choice, output_dir, cookies=None, progress_hook=None, postprocessor_hook=None
+    format_choice, output_dir, cookies=None, progress_hook=None, postprocessor_hook=None,
+    ffmpeg_dir=None,
 ):
     if format_choice not in FORMATS:
         raise ValueError(f"Invalid format {format_choice!r}, expected one of {FORMATS}")
@@ -57,6 +171,8 @@ def build_options(
         ]
     else:
         opts["format"] = "bestvideo+bestaudio/best"
+    if ffmpeg_dir:
+        opts["ffmpeg_location"] = ffmpeg_dir
     if cookies:
         opts["cookiefile"] = cookies
     if progress_hook:
@@ -111,7 +227,9 @@ def download(
         if d.get("status") == "started" and on_status:
             on_status("Processing (merging / converting)...")
 
-    opts = build_options(format_choice, output_dir, cookies, hook, pp_hook)
+    opts = build_options(
+        format_choice, output_dir, cookies, hook, pp_hook, ffmpeg_dir=find_ffmpeg()
+    )
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)

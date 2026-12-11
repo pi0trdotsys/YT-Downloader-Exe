@@ -38,6 +38,10 @@ def main(argv=None):
         return 2
 
     try:
+        if downloader.find_ffmpeg() is None:
+            print("ffmpeg not found. Downloading it (one-time setup)...")
+            downloader.install_ffmpeg(on_progress=show_progress)
+            print()
         title = downloader.download(
             url, fmt, args.output, downloader.find_cookies(),
             on_progress=show_progress,
