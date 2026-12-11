@@ -1,111 +1,141 @@
-import yt_dlp
-import tkinter as tk
-from tkinter import messagebox, ttk
+import queue
 import threading
-import re
-from PIL import Image, ImageTk  # Pillow do obsługi obrazów
+import tkinter as tk
+import tkinter.font as tkFont
+from tkinter import filedialog, messagebox, ttk
 
-def download_video(url, format_choice, progress_label, progress_bar):
-        
-    def progress_hook(d):
-        if d['status'] == 'downloading':
-            raw_downloaded = d.get('_percent_str', '0%')
-            downloaded = re.sub(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])', '', raw_downloaded).strip()
+from PIL import Image, ImageTk
 
-            try:
-                progress_value = float(downloaded.strip('%'))
-            except ValueError:
-                progress_value = 0.0
+import downloader
 
-            speed = d.get('_speed_str', 'N/A')
-            eta = d.get('eta', 'N/A')
+BG = "#99494C"
+POLL_MS = 100
 
-            progress_label.config(text=f"Pobieranie: {downloaded} | Szybkość: {speed} | ETA: {eta}s")
-            progress_bar['value'] = progress_value
-            root.update_idletasks() 
-    
-    if format_choice == 'mp3':
-        ydl_opts = {
-            'format': 'bestaudio/best',
-            'outtmpl': '%(title)s.%(ext)s',
-            'postprocessors': [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'mp3',
-                'preferredquality': '192',
-            }],
-            'progress_hooks': [progress_hook],
-        }
-    elif format_choice == 'mp4':
-        ydl_opts = {
-            'format': 'bestvideo+bestaudio/best',
-            'outtmpl': '%(title)s.%(ext)s',
-            'progress_hooks': [progress_hook],
-        }
-    else:
-        messagebox.showerror("Error", "Invalid format choice. Please select 'mp3' or 'mp4'.")
-        return
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.events = queue.Queue()
+        self.worker = None
+        self.output_dir = downloader.default_output_dir()
+
+        root.title("YT Downloader")
+        root.geometry("600x340")
+
         try:
-            info_dict = ydl.extract_info(url, download=True)
-            video_title = info_dict.get('title', 'video')
-            messagebox.showinfo("Success", f"Downloaded: {video_title}")
-        except yt_dlp.DownloadError as e:
-            messagebox.showerror("Download Error", str(e))
-        finally:
-            # Reset pola URL i paska postępu
-            url_entry.delete(0, tk.END)
-            progress_label.config(text="Postęp: 0%")
-            progress_bar['value'] = 0
+            self.font = tkFont.Font(family="Roboto Mono", size=12)
+        except tk.TclError:
+            self.font = tkFont.nametofont("TkDefaultFont")
 
-def start_download():
-    video_url = url_entry.get()
-    format_choice = format_var.get()
+        self.bg_photo = ImageTk.PhotoImage(
+            Image.open(downloader.resource_path("bg.jpg"))
+        )
+        tk.Label(root, image=self.bg_photo).place(relwidth=1, relheight=1)
 
-    if not video_url.strip():
-        messagebox.showerror("Error", "URL cannot be empty.")
-        return
+        tk.Label(
+            root, bg=BG, width=444, text="Enter URL from YouTube:", font=self.font
+        ).pack(pady=5)
+        self.url_entry = tk.Entry(root, width=60)
+        self.url_entry.pack(pady=5)
 
-    download_thread = threading.Thread(target=download_video, args=(video_url, format_choice, progress_label, progress_bar))
-    download_thread.start()
+        self.format_var = tk.StringVar(value="mp3")
+        for fmt in downloader.FORMATS:
+            tk.Radiobutton(
+                root, bg=BG, text=fmt, variable=self.format_var,
+                value=fmt, font=self.font,
+            ).pack(pady=2)
 
-# Tworzenie głównego okna
-root = tk.Tk()
-root.title("YT Downloader")
-root.geometry("500x275")  # Ustaw rozmiar okna
+        self.folder_button = tk.Button(
+            root, text=self._folder_text(), font=self.font, command=self.choose_folder
+        )
+        self.folder_button.pack(pady=5)
 
-# Wczytanie obrazu
-background_image = Image.open("bg.jpg")  # Ścieżka do pliku z obrazem
-background_photo = ImageTk.PhotoImage(background_image)
+        self.progress_label = tk.Label(
+            root, bg=BG, text="Progress: 0%", font=self.font
+        )
+        self.progress_label.pack(pady=5)
+        self.progress_bar = ttk.Progressbar(
+            root, orient="horizontal", length=444, mode="determinate"
+        )
+        self.progress_bar.pack(pady=5)
 
-# Ustawienie obrazu jako tła
-background_label = tk.Label(root, image=background_photo)
-background_label.place(relwidth=1, relheight=1)  # Dopasowanie obrazu do okna
+        self.button_photo = tk.PhotoImage(file=downloader.resource_path("button4.png"))
+        self.download_button = tk.Button(
+            root, image=self.button_photo, text="Download", font=self.font,
+            width=186, height=29, command=self.start_download,
+        )
+        self.download_button.pack(pady=15)
 
-# Tworzenie i rozmieszczanie widżetów
-url_label = tk.Label(root, bg="#99494C", width=444, text="Enter URL from YouTube:")
-url_label.pack(pady=5)
-url_entry = tk.Entry(root, width=60)
-url_entry.pack(pady=5)
+        root.after(POLL_MS, self.poll_events)
 
-format_var = tk.StringVar(value='mp3')  # Domyślny format
-mp3_radio = tk.Radiobutton(root, bg="#99494C", text="mp3", variable=format_var, value='mp3')
-mp4_radio = tk.Radiobutton(root, bg="#99494C", text="mp4", variable=format_var, value='mp4')
-mp3_radio.pack(pady=5)
-mp4_radio.pack(pady=5)
+    def _folder_text(self):
+        path = self.output_dir
+        return "Save to: " + (path if len(path) <= 40 else "..." + path[-37:])
 
-progress_label = tk.Label(root, bg="#99494C", text="Progess: 0%")
-progress_label.pack(pady=5)
+    def choose_folder(self):
+        chosen = filedialog.askdirectory(initialdir=self.output_dir)
+        if chosen:
+            self.output_dir = chosen
+            self.folder_button.config(text=self._folder_text())
 
-progress_bar = ttk.Progressbar(root, orient="horizontal", length=444, mode="determinate")
-progress_bar.pack(pady=5)
+    def start_download(self):
+        url = self.url_entry.get().strip()
+        if not url:
+            messagebox.showerror("Error", "URL cannot be empty.")
+            return
+        if self.worker and self.worker.is_alive():
+            return
 
-photo = tk.PhotoImage(file="button4.png")
+        self.download_button.config(state="disabled")
+        self.worker = threading.Thread(
+            target=self.run_download,
+            args=(url, self.format_var.get(), self.output_dir),
+            daemon=True,
+        )
+        self.worker.start()
 
-#download_button = tk.Button(root, text="Download", command=start_download)
-download_button = tk.Button(root, image = photo, text="Download", font=("Arial", 12), width=186, height=29, command=start_download)
+    def run_download(self, url, fmt, output_dir):
+        """Runs in the worker thread: only talks to the UI through the queue."""
+        try:
+            title = downloader.download(
+                url, fmt, output_dir, downloader.find_cookies(),
+                on_progress=lambda *p: self.events.put(("progress", p)),
+            )
+            self.events.put(("done", title))
+        except Exception as e:  # yt-dlp, ffmpeg or I/O errors alike
+            self.events.put(("error", str(e)))
 
-download_button.pack(pady=20)
+    def poll_events(self):
+        """Runs in the Tk thread."""
+        try:
+            while True:
+                kind, payload = self.events.get_nowait()
+                if kind == "progress":
+                    percent, speed, eta = payload
+                    eta_text = f"{eta}s" if eta is not None else "N/A"
+                    self.progress_label.config(
+                        text=f"Downloading: {percent:.1f}% | "
+                        f"Speed: {downloader.format_speed(speed)} | ETA: {eta_text}"
+                    )
+                    self.progress_bar["value"] = percent
+                else:
+                    self.finish(kind, payload)
+        except queue.Empty:
+            pass
+        self.root.after(POLL_MS, self.poll_events)
 
-# Run the application
-root.mainloop()
+    def finish(self, kind, payload):
+        self.download_button.config(state="normal")
+        self.progress_label.config(text="Progress: 0%")
+        self.progress_bar["value"] = 0
+        if kind == "done":
+            self.url_entry.delete(0, tk.END)
+            messagebox.showinfo("Success", f"Downloaded: {payload}")
+        else:
+            messagebox.showerror("Download Error", payload)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
