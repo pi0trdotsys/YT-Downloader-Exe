@@ -216,6 +216,78 @@ class FfmpegInstallTests(unittest.TestCase):
             self.assertEqual(downloader.find_ffmpeg(), folder)
 
 
+class QualityAndUrlTests(unittest.TestCase):
+    def test_mp3_quality(self):
+        opts = downloader.build_options("mp3", "out", quality="320")
+        self.assertEqual(opts["postprocessors"][0]["preferredquality"], "320")
+
+    def test_mp4_height_cap_and_container(self):
+        opts = downloader.build_options("mp4", "out", quality="720")
+        self.assertIn("height<=?720", opts["format"])
+        self.assertEqual(opts["merge_output_format"], "mp4")
+        best = downloader.build_options("mp4", "out")
+        self.assertNotIn("height", best["format"])
+
+    def test_format_selectors_are_valid_for_yt_dlp(self):
+        for quality in downloader.MP4_QUALITIES:
+            opts = downloader.build_options("mp4", "out", quality=quality)
+            with downloader.yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+                self.assertTrue(callable(ydl.build_format_selector(opts["format"])))
+
+    def test_invalid_quality(self):
+        with self.assertRaises(ValueError):
+            downloader.build_options("mp3", "out", quality="720")
+        with self.assertRaises(ValueError):
+            downloader.build_options("mp4", "out", quality="320")
+
+    def test_playlists_are_never_expanded(self):
+        self.assertTrue(downloader.build_options("mp4", "out")["noplaylist"])
+
+    def test_looks_like_url(self):
+        for good in ("https://www.youtube.com/watch?v=abc", "youtu.be/abc",
+                     "http://example.org/a.mp4", "https://x.com:8080/p?q=1#f",
+                     "http://127.0.0.1:8000/clip.mp4", "localhost:3000/x"):
+            self.assertTrue(downloader.looks_like_url(good), good)
+        for bad in ("", "hello", "not a link", "https://", "foo.", "a b.com"):
+            self.assertFalse(downloader.looks_like_url(bad), bad)
+
+    def test_normalize_url(self):
+        self.assertEqual(downloader.normalize_url(" youtu.be/abc "), "https://youtu.be/abc")
+        self.assertEqual(downloader.normalize_url("http://a.io/x"), "http://a.io/x")
+
+    def test_is_youtube_url(self):
+        self.assertTrue(downloader.is_youtube_url("https://music.youtube.com/watch?v=1"))
+        self.assertTrue(downloader.is_youtube_url("youtu.be/xyz"))
+        self.assertFalse(downloader.is_youtube_url("https://notyoutube.com/x"))
+        self.assertFalse(downloader.is_youtube_url("random text"))
+
+    def test_format_duration(self):
+        self.assertEqual(downloader.format_duration(None), "")
+        self.assertEqual(downloader.format_duration(75), "1:15")
+        self.assertEqual(downloader.format_duration(3725), "1:02:05")
+
+    def test_fetch_info(self):
+        from unittest import mock
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                assert download is False
+                return {"title": "T", "duration": 61, "channel": "Chan"}
+
+        with mock.patch.object(downloader.yt_dlp, "YoutubeDL", FakeYDL):
+            self.assertEqual(downloader.fetch_info("u"),
+                             {"title": "T", "duration": 61, "uploader": "Chan"})
+
+
 class ProgressTests(unittest.TestCase):
     def test_percent(self):
         d = {"downloaded_bytes": 50, "total_bytes": 200, "speed": 10, "eta": 15}

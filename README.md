@@ -15,11 +15,12 @@
 
 ## Features
 
-- **Download Videos:** Save YouTube videos in MP4 (best available video + audio, merged with ffmpeg).
-- **Extract Audio:** Download the audio track as MP3 (192 kbps).
-- **Modern interface:** Dark theme, live progress with speed and ETA, one-click Paste, Enter to start.
-- **Cancel anytime:** The Download button turns into Cancel while a download runs.
-- **Your folder:** Choose where files are saved (default: your Downloads folder), with an "Open folder" shortcut when done.
+- **Download Videos:** MP4 with a quality cap (Best, 1080p, 720p, 480p), merged with ffmpeg into a real `.mp4`.
+- **Extract Audio:** MP3 at 128, 192 or 320 kbps.
+- **Smart link field:** a copied YouTube link is picked up automatically, the video title and length are previewed, and mistakes are flagged while you type. A right-click menu offers Cut, Copy and Paste.
+- **Modern interface:** dark theme (also on the Windows title bar), live progress with speed and ETA, the percentage in the window title, and HiDPI-sharp rendering.
+- **Stays out of the way:** Enter starts, Esc cancels, the Download button turns into Cancel, and links with `&list=` download a single video, not a whole playlist.
+- **Remembers you:** last format, quality per format and save folder (with an "Open folder" shortcut when done).
 - **Little setup:** ffmpeg is fetched automatically on first use (Windows, Linux); `cookies.txt` is picked up if present.
 - **Console version:** `YT-downloader/yt.py` shares the same download engine.
 
@@ -51,9 +52,9 @@ Get the build for your system from the [Releases page](https://github.com/pi0trd
 ### Using the app
 
 1. Open the application.
-2. Paste the YouTube video URL (or click "Paste").
-3. Select the desired format (MP4 or MP3).
-4. Click "Download" to start. Use "Cancel" to stop.
+2. Paste the YouTube video URL (or click "Paste"; a copied link is filled in for you).
+3. Select the format (MP4 or MP3) and quality.
+4. Click "Download" (or press Enter) to start. Use "Cancel" (or Esc) to stop.
 5. Optionally pick the target folder with the "Save to" button (default: your Downloads folder).
 6. If a `cookies.txt` file is placed next to the program, it is used automatically (e.g. for age-restricted videos).
 

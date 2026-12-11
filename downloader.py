@@ -4,6 +4,7 @@ import hashlib
 import lzma
 import os
 import platform
+import re
 import shutil
 import sys
 import tarfile
@@ -14,6 +15,9 @@ import zipfile
 import yt_dlp
 
 FORMATS = ("mp3", "mp4")
+MP3_QUALITIES = ("128", "192", "320")  # kbps
+MP4_QUALITIES = ("best", "1080", "720", "480")  # max height in pixels
+DEFAULT_QUALITY = {"mp3": "192", "mp4": "best"}
 
 
 FFMPEG_RELEASE_URL = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/"
@@ -193,13 +197,19 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
 
 def build_options(
     format_choice, output_dir, cookies=None, progress_hook=None, postprocessor_hook=None,
-    ffmpeg_dir=None,
+    ffmpeg_dir=None, quality=None,
 ):
     if format_choice not in FORMATS:
         raise ValueError(f"Invalid format {format_choice!r}, expected one of {FORMATS}")
 
+    quality = quality or DEFAULT_QUALITY[format_choice]
+    valid = MP3_QUALITIES if format_choice == "mp3" else MP4_QUALITIES
+    if quality not in valid:
+        raise ValueError(f"Invalid quality {quality!r} for {format_choice}, expected {valid}")
+
     opts = {
         "outtmpl": os.path.join(output_dir, "%(title)s.%(ext)s"),
+        "noplaylist": True,  # a link with &list=... must not pull a whole playlist
         "noprogress": True,
         "quiet": True,
         "no_warnings": True,
@@ -210,11 +220,15 @@ def build_options(
             {
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": "192",
+                "preferredquality": quality,
             }
         ]
     else:
-        opts["format"] = "bestvideo+bestaudio/best"
+        cap = "" if quality == "best" else f"[height<=?{quality}]"
+        opts["format"] = (
+            f"bv*{cap}[ext=mp4]+ba[ext=m4a]/b{cap}[ext=mp4]/bv*{cap}+ba/b{cap}"
+        )
+        opts["merge_output_format"] = "mp4"
     if ffmpeg_dir:
         opts["ffmpeg_location"] = ffmpeg_dir
     if cookies:
@@ -240,6 +254,58 @@ def format_speed(speed):
     return f"{speed / (1024 * 1024):.2f} MiB/s"
 
 
+_URL_RE = re.compile(
+    r"^(https?://)?(([\w-]+\.)+[a-z]{2,}|localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]\S*)?$",
+    re.IGNORECASE,
+)
+_YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
+
+
+def looks_like_url(text):
+    return bool(_URL_RE.match((text or "").strip()))
+
+
+def normalize_url(text):
+    text = (text or "").strip()
+    return text if re.match(r"^https?://", text, re.IGNORECASE) else "https://" + text
+
+
+def is_youtube_url(text):
+    if not looks_like_url(text):
+        return False
+    host = normalize_url(text).split("/")[2].split(":")[0].lower()
+    return any(host == h or host.endswith("." + h) for h in _YOUTUBE_HOSTS)
+
+
+def format_duration(seconds):
+    if not seconds:
+        return ""
+    seconds = int(seconds)
+    h, rem = divmod(seconds, 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def fetch_info(url, cookies=None):
+    """Look up title/duration/uploader without downloading anything."""
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "skip_download": True,
+        "socket_timeout": 15,
+    }
+    if cookies:
+        opts["cookiefile"] = cookies
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False) or {}
+    return {
+        "title": info.get("title") or "",
+        "duration": info.get("duration"),
+        "uploader": info.get("uploader") or info.get("channel") or "",
+    }
+
+
 def download(
     url,
     format_choice,
@@ -248,6 +314,7 @@ def download(
     on_progress=None,
     on_status=None,
     cancel_event=None,
+    quality=None,
 ):
     """Download `url` and return its title.
 
@@ -272,7 +339,8 @@ def download(
             on_status("Processing (merging / converting)...")
 
     opts = build_options(
-        format_choice, output_dir, cookies, hook, pp_hook, ffmpeg_dir=find_ffmpeg()
+        format_choice, output_dir, cookies, hook, pp_hook, ffmpeg_dir=find_ffmpeg(),
+        quality=quality,
     )
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:

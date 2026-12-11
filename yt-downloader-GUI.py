@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import filedialog
 
 import downloader
+import settings
 
 # --- Palette -----------------------------------------------------------------
 BG = "#0f1115"
@@ -16,6 +17,7 @@ FIELD = "#1e222b"
 BORDER = "#2a2f3b"
 TEXT = "#e9ecf3"
 MUTED = "#8b93a7"
+SUBTLE = "#c3c9d8"
 ACCENT = "#ff3b4e"
 ACCENT_HOVER = "#ff5a69"
 OK = "#3ddc97"
@@ -55,6 +57,44 @@ def enable_hidpi():
 def init_scale(root):
     global SCALE
     SCALE = max(1.0, root.winfo_fpixels("1i") / 96)
+
+
+def _colorref(hex_color):
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return r | (g << 8) | (b << 16)
+
+
+def dark_title_bar(root):
+    """Match the Windows title bar to the theme (Windows 10/11; no-op elsewhere)."""
+    if sys.platform != "win32":
+        return
+    try:
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        dwm = ctypes.windll.dwmapi
+
+        def set_attr(attribute, value):
+            c_value = ctypes.c_int(value)
+            return dwm.DwmSetWindowAttribute(
+                hwnd, attribute, ctypes.byref(c_value), ctypes.sizeof(c_value)
+            )
+
+        for attribute in (20, 19):  # USE_IMMERSIVE_DARK_MODE (new / old id)
+            if set_attr(attribute, 1) == 0:
+                break
+        # Windows 11: paint the caption, its text and the border in theme colors.
+        set_attr(35, _colorref(BG))      # DWMWA_CAPTION_COLOR
+        set_attr(36, _colorref(TEXT))    # DWMWA_TEXT_COLOR
+        set_attr(34, _colorref(BORDER))  # DWMWA_BORDER_COLOR
+    except (AttributeError, OSError):
+        pass
+
+
+QUALITY_CHOICES = {
+    "mp3": (downloader.MP3_QUALITIES, {"128": "128K", "192": "192K", "320": "320K"}),
+    "mp4": (downloader.MP4_QUALITIES,
+            {"best": "BEST", "1080": "1080P", "720": "720P", "480": "480P"}),
+}
 
 
 def rounded_points(x1, y1, x2, y2, r):
@@ -114,17 +154,23 @@ class RoundedButton(tk.Canvas):
 
 
 class Segmented(tk.Canvas):
-    """Two-option toggle bound to a StringVar."""
+    """Toggle with any number of options, bound to a StringVar."""
 
-    def __init__(self, master, variable, values, width=180, height=40, parent_bg=BG):
+    def __init__(self, master, variable, values, width=180, height=40, labels=None,
+                 parent_bg=BG):
         super().__init__(master, width=width, height=height, bg=parent_bg,
                          highlightthickness=0, bd=0, cursor="hand2")
         width, height = px(width), px(height)
         self.config(width=width, height=height)
-        self.var, self.values, self.w, self.h = variable, values, width, height
+        self.var, self.values, self.w, self.h = variable, list(values), width, height
+        self.labels = labels or {}
         self.enabled = True
         self.bind("<Button-1>", self._click)
         self.var.trace_add("write", lambda *_: self.draw())
+        self.draw()
+
+    def set_values(self, values, labels=None):
+        self.values, self.labels = list(values), labels or {}
         self.draw()
 
     def set_enabled(self, enabled):
@@ -136,24 +182,25 @@ class Segmented(tk.Canvas):
         self.delete("all")
         self.create_polygon(rounded_points(1, 1, self.w - 1, self.h - 1, px(12)),
                             smooth=True, fill=FIELD, outline=BORDER)
-        half = self.w / 2
+        cell = self.w / max(1, len(self.values))
         for i, value in enumerate(self.values):
             selected = self.var.get() == value
             if selected:
                 color = ACCENT if self.enabled else BORDER
                 self.create_polygon(
-                    rounded_points(i * half + px(4), px(4), (i + 1) * half - px(4),
+                    rounded_points(i * cell + px(4), px(4), (i + 1) * cell - px(4),
                                    self.h - px(4), px(9)),
                     smooth=True, fill=color, outline=color,
                 )
             self.create_text(
-                i * half + half / 2, self.h / 2, text=value.upper(),
+                i * cell + cell / 2, self.h / 2, text=self.labels.get(value, value.upper()),
                 fill="#ffffff" if selected else MUTED, font=(FONT, 10, "bold"),
             )
 
     def _click(self, event):
-        if self.enabled:
-            self.var.set(self.values[0 if event.x < self.w / 2 else 1])
+        if self.enabled and self.values:
+            index = min(len(self.values) - 1, int(event.x / (self.w / len(self.values))))
+            self.var.set(self.values[index])
 
 
 class ProgressBar(tk.Canvas):
@@ -211,10 +258,18 @@ class App:
         self.events = queue.Queue()
         self.worker = None
         self.cancel_event = threading.Event()
-        self.output_dir = downloader.default_output_dir()
+        self.settings = settings.load()
+        self.output_dir = self.settings["output_dir"] or downloader.default_output_dir()
+        self.qualities = {
+            "mp3": self.settings["quality_mp3"],
+            "mp4": self.settings["quality_mp4"],
+        }
         self.busy = False
         self.cancelling = False
         self.phase = "Downloading..."
+        self.info_token = 0
+        self.info_job = None
+        self._switching = False
 
         root.title("YT Downloader")
         root.configure(bg=BG)
@@ -244,8 +299,14 @@ class App:
         x = (root.winfo_screenwidth() - width) // 2
         y = max(0, (root.winfo_screenheight() - height) // 3)
         root.geometry(f"{width}x{height}+{x}+{y}")
+        dark_title_bar(root)
 
         root.bind("<Return>", lambda _e: self.on_main_button() if not self.busy else None)
+        root.bind("<Escape>", self._on_escape)
+        root.bind("<FocusIn>", self._on_focus_in)
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.url_entry.focus_set()
+        root.after(300, self.maybe_prefill_from_clipboard)
         root.after(POLL_MS, self.poll_events)
 
     # -- layout ---------------------------------------------------------------
@@ -277,11 +338,12 @@ class App:
         self._caption(form, "Video link")
         row = tk.Frame(form, bg=BG)
         row.pack(fill="x")
+        self.url_var = tk.StringVar()
         self.url_entry = tk.Entry(
-            row, bg=FIELD, fg=TEXT, insertbackground=TEXT, relief="flat", bd=0,
-            highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
-            font=(FONT, 11), selectbackground=ACCENT, selectforeground="#ffffff",
-            disabledbackground=FIELD, disabledforeground=MUTED,
+            row, textvariable=self.url_var, bg=FIELD, fg=TEXT, insertbackground=TEXT,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER,
+            highlightcolor=ACCENT, font=(FONT, 11), selectbackground=ACCENT,
+            selectforeground="#ffffff", disabledbackground=FIELD, disabledforeground=MUTED,
         )
         self.url_entry.pack(side="left", fill="x", expand=True, ipady=px(10))
         self.paste_button = RoundedButton(
@@ -289,24 +351,59 @@ class App:
             fg=TEXT, radius=10, font=(FONT, 10, "bold"),
         )
         self.paste_button.pack(side="left", padx=(px(10), 0))
+        self.info_label = tk.Label(form, text=" ", bg=BG, fg=MUTED, font=(FONT, 9),
+                                   anchor="w", justify="left")
+        self.info_label.pack(fill="x", pady=(px(6), 0))
+        self._build_context_menu()
+        self.url_var.trace_add("write", self._on_url_change)
 
         options = tk.Frame(form, bg=BG)
-        options.pack(fill="x", pady=(px(18), 0))
+        options.pack(fill="x", pady=(px(12), 0))
         left = tk.Frame(options, bg=BG)
         left.pack(side="left")
         self._caption(left, "Format")
-        self.format_var = tk.StringVar(value="mp3")
+        self.format_var = tk.StringVar(value=self.settings["format"])
         self.format_toggle = Segmented(left, self.format_var, downloader.FORMATS)
         self.format_toggle.pack()
 
         right = tk.Frame(options, bg=BG)
         right.pack(side="right")
-        self._caption(right, "Save to")
+        self._caption(right, "Quality")
+        values, labels = QUALITY_CHOICES[self.format_var.get()]
+        self.quality_var = tk.StringVar(value=self.qualities[self.format_var.get()])
+        self.quality_toggle = Segmented(right, self.quality_var, values,
+                                        width=INNER - 180 - 20, labels=labels)
+        self.quality_toggle.pack()
+        self.format_var.trace_add("write", self._on_format_change)
+        self.quality_var.trace_add("write", self._on_quality_change)
+
+        folder = tk.Frame(form, bg=BG)
+        folder.pack(fill="x", pady=(px(16), 0))
+        self._caption(folder, "Save to")
         self.folder_button = RoundedButton(
-            right, self._folder_text(), self.choose_folder, 340, 40, bg=FIELD,
+            folder, self._folder_text(), self.choose_folder, INNER, 40, bg=FIELD,
             hover=BORDER, outline=BORDER, fg=TEXT, radius=12, font=(FONT, 9),
         )
         self.folder_button.pack()
+
+    def _build_context_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg=FIELD, fg=TEXT, activebackground=ACCENT,
+                       activeforeground="#ffffff", bd=0)
+        for label, event in (("Cut", "<<Cut>>"), ("Copy", "<<Copy>>"), ("Paste", "<<Paste>>")):
+            menu.add_command(label=label,
+                             command=lambda e=event: self.url_entry.event_generate(e))
+        menu.add_separator()
+        menu.add_command(label="Select all",
+                         command=lambda: self.url_entry.select_range(0, tk.END))
+        self.context_menu = menu
+
+        def popup(event):
+            if str(self.url_entry.cget("state")) == "normal":
+                self.url_entry.focus_set()
+                menu.tk_popup(event.x_root, event.y_root)
+
+        for sequence in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
+            self.url_entry.bind(sequence, popup)
 
     def _build_progress(self):
         card = tk.Frame(self.root, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
@@ -344,19 +441,115 @@ class App:
     def _set_status(self, text, color=MUTED):
         self.status_label.config(text=text, fg=color)
 
-    def paste_url(self):
+    def _clipboard_text(self):
         try:
-            text = self.root.clipboard_get().strip()
+            return self.root.clipboard_get().strip()
         except tk.TclError:
+            return ""
+
+    def paste_url(self):
+        text = self._clipboard_text()
+        if text:
+            self.url_entry.delete(0, tk.END)
+            self.url_entry.insert(0, text)
+
+    def maybe_prefill_from_clipboard(self):
+        """Offer a copied YouTube link automatically when the field is empty."""
+        if self.busy or self.url_var.get().strip():
             return
-        self.url_entry.delete(0, tk.END)
-        self.url_entry.insert(0, text)
+        text = self._clipboard_text()
+        if downloader.is_youtube_url(text):
+            self.url_var.set(text)
+            self.url_entry.select_range(0, tk.END)
+
+    def _on_focus_in(self, event):
+        if event.widget is self.root:
+            self.maybe_prefill_from_clipboard()
+
+    def _on_escape(self, _event):
+        if self.busy and not self.cancelling:
+            self.cancel_download()
+
+    def _set_url_border(self, color):
+        self.url_entry.config(highlightbackground=color,
+                              highlightcolor=ERROR if color == ERROR else ACCENT)
+
+    def _on_url_change(self, *_):
+        if self.info_job is not None:
+            self.root.after_cancel(self.info_job)
+            self.info_job = None
+        self.info_token += 1
+        text = self.url_var.get().strip()
+        if not text:
+            self._set_url_border(BORDER)
+            self.info_label.config(text=" ", fg=MUTED)
+        elif not downloader.looks_like_url(text):
+            self._set_url_border(ERROR)
+            self.info_label.config(text="That doesn't look like a link.", fg=ERROR)
+        else:
+            self._set_url_border(BORDER)
+            self.info_label.config(text="Looking up video...", fg=MUTED)
+            self.info_job = self.root.after(700, self._start_info_lookup)
+
+    def _start_info_lookup(self):
+        self.info_job = None
+        url = downloader.normalize_url(self.url_var.get())
+        token = self.info_token
+
+        def work():
+            try:
+                result = downloader.fetch_info(url, downloader.find_cookies())
+            except Exception:
+                result = None
+            self.events.put(("info", (token, result)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_info(self, token, result):
+        if token != self.info_token or self.busy:
+            return  # the user kept typing, or a download has started
+        if not result or not result["title"]:
+            self.info_label.config(text="Couldn't preview this link, you can still try.",
+                                   fg=MUTED)
+            return
+        parts = (downloader.format_duration(result["duration"]), result["uploader"])
+        extra = "  \u2022  ".join(x for x in parts if x)
+        text = result["title"] + (f"   ({extra})" if extra else "")
+        self.info_label.config(text=text if len(text) <= 80 else text[:77] + "...", fg=SUBTLE)
+
+    def _on_format_change(self, *_):
+        fmt = self.format_var.get()
+        values, labels = QUALITY_CHOICES[fmt]
+        self._switching = True
+        self.quality_toggle.set_values(values, labels)
+        self.quality_var.set(self.qualities[fmt])
+        self._switching = False
+        self.quality_toggle.draw()
+
+    def _on_quality_change(self, *_):
+        value = self.quality_var.get()
+        values, _labels = QUALITY_CHOICES[self.format_var.get()]
+        if not self._switching and value in values:
+            self.qualities[self.format_var.get()] = value
+
+    def save_settings(self):
+        settings.save({
+            "format": self.format_var.get(),
+            "quality_mp3": self.qualities["mp3"],
+            "quality_mp4": self.qualities["mp4"],
+            "output_dir": self.output_dir,
+        })
+
+    def on_close(self):
+        self.save_settings()
+        self.root.destroy()
 
     def choose_folder(self):
         chosen = filedialog.askdirectory(initialdir=self.output_dir)
         if chosen:
             self.output_dir = os.path.normpath(chosen)
             self.folder_button.itemconfig(self.folder_button.label, text=self._folder_text())
+            self.save_settings()
 
     def open_folder(self):
         if sys.platform == "win32":
@@ -370,7 +563,8 @@ class App:
 
     def _set_busy(self, busy):
         self.busy = busy
-        for widget in (self.format_toggle, self.paste_button, self.folder_button):
+        for widget in (self.format_toggle, self.quality_toggle, self.paste_button,
+                       self.folder_button):
             widget.set_enabled(not busy)
         self.url_entry.config(state="disabled" if busy else "normal")
         if busy:
@@ -389,13 +583,18 @@ class App:
             self.start_download()
 
     def start_download(self):
-        url = self.url_entry.get().strip()
+        url = self.url_var.get().strip()
         if not url:
             self._set_status("Paste a YouTube link first.", ERROR)
             self.url_entry.focus_set()
             return
+        if not downloader.looks_like_url(url):
+            self._set_status("That doesn't look like a link.", ERROR)
+            self.url_entry.focus_set()
+            return
         if self.worker and self.worker.is_alive():
             return
+        self.save_settings()
 
         self.cancel_event.clear()
         self.cancelling = False
@@ -408,7 +607,8 @@ class App:
         self._set_busy(True)
         self.worker = threading.Thread(
             target=self.run_download,
-            args=(url, self.format_var.get(), self.output_dir),
+            args=(downloader.normalize_url(url), self.format_var.get(), self.output_dir,
+                  self.quality_var.get()),
             daemon=True,
         )
         self.worker.start()
@@ -420,7 +620,7 @@ class App:
         self.main_button.itemconfig(self.main_button.label, text="Cancelling...")
         self._set_status("Cancelling...", MUTED)
 
-    def run_download(self, url, fmt, output_dir):
+    def run_download(self, url, fmt, output_dir, quality=None):
         """Runs in the worker thread: only talks to the UI through the queue."""
         try:
             if downloader.find_ffmpeg() is None:
@@ -435,6 +635,7 @@ class App:
                 on_progress=lambda *p: self.events.put(("progress", p)),
                 on_status=lambda text: self.events.put(("status", text)),
                 cancel_event=self.cancel_event,
+                quality=quality,
             )
             self.events.put(("done", title))
         except downloader.Cancelled:
@@ -450,6 +651,8 @@ class App:
                 if kind == "progress":
                     if not self.cancelling:
                         self.show_progress(*payload)
+                elif kind == "info":
+                    self.show_info(*payload)
                 elif kind == "phase":
                     self.phase = payload
                     if not self.cancelling:
@@ -460,6 +663,7 @@ class App:
                     if not self.cancelling:
                         self.percent_label.config(text="100%")
                         self.detail_label.config(text="")
+                        self.root.title("Processing - YT Downloader")
                         self.progress_bar.start_indeterminate()
                         self._set_status(payload, MUTED)
                 else:
@@ -471,17 +675,19 @@ class App:
     def show_progress(self, percent, speed, eta):
         eta_text = f"ETA {eta}s" if eta is not None else "ETA --"
         self.percent_label.config(text=f"{percent:.0f}%")
+        self.root.title(f"{percent:.0f}% - YT Downloader")
         self.detail_label.config(text=f"{downloader.format_speed(speed)}   •   {eta_text}")
         self.progress_bar.set(percent)
         self._set_status(self.phase, MUTED)
 
     def finish(self, kind, payload):
         self._set_busy(False)
+        self.root.title("YT Downloader")
         self.progress_bar.set(100 if kind == "done" else 0)
         self.detail_label.config(text="")
         self.percent_label.config(text="100%" if kind == "done" else "0%")
         if kind == "done":
-            self.url_entry.delete(0, tk.END)
+            self.url_var.set("")
             title = payload if len(payload) <= 70 else payload[:67] + "..."
             self._set_status(f"Saved: {title}", OK)
             self.open_label.pack(side="right", padx=(px(10), 0))
