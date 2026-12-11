@@ -27,6 +27,59 @@ class BuildOptionsTests(unittest.TestCase):
             downloader.build_options("avi", "out")
 
 
+class HookOptionsTests(unittest.TestCase):
+    def test_postprocessor_hook_is_registered(self):
+        hook = object()
+        opts = downloader.build_options("mp3", "out", postprocessor_hook=hook)
+        self.assertEqual(opts["postprocessor_hooks"], [hook])
+
+
+class CancelTests(unittest.TestCase):
+    def test_cancelled_before_any_progress_raises(self):
+        import threading
+        from unittest import mock
+
+        event = threading.Event()
+        event.set()
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                self.opts["progress_hooks"][0]({"status": "downloading"})
+                return {"title": "x"}
+
+        with mock.patch.object(downloader.yt_dlp, "YoutubeDL", FakeYDL):
+            with self.assertRaises(downloader.Cancelled):
+                downloader.download("u", "mp4", "out", cancel_event=event)
+
+    def test_returns_title_when_not_cancelled(self):
+        from unittest import mock
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                return {"title": "My video"}
+
+        with mock.patch.object(downloader.yt_dlp, "YoutubeDL", FakeYDL):
+            self.assertEqual(downloader.download("u", "mp4", "out"), "My video")
+
+
 class ProgressTests(unittest.TestCase):
     def test_percent(self):
         d = {"downloaded_bytes": 50, "total_bytes": 200, "speed": 10, "eta": 15}

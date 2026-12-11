@@ -1,34 +1,57 @@
-import yt_dlp
+"""Console version of the downloader (shares its logic with the GUI)."""
 
-def download_video(url, format_choice):
-    if format_choice == 'mp3':
-        ydl_opts = {
-            'format': 'bestaudio/best',  # najlepsze dostępne audio
-            'outtmpl': '%(title)s.%(ext)s',  # nazwa pliku wynikowego
-            'postprocessors': [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'mp3',
-                'preferredquality': '192',
-            }],
-        }
-    elif format_choice == 'mp4':
-        ydl_opts = {
-            'format': 'bestvideo+bestaudio/best',  # najlepsze dostępne video i audio
-            'outtmpl': '%(title)s.%(ext)s',  # nazwa pliku wynikowego
-        }
-    else:
-        print("Nieprawidłowy wybór formatu. Wybierz 'mp3' lub 'mp4'.")
-        return
+import argparse
+import os
+import sys
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        try:
-            info_dict = ydl.extract_info(url, download=True)
-            video_title = info_dict.get('title', 'video')
-            print(f"Pobrano: {video_title}")
-        except yt_dlp.DownloadError as e:
-            print(f"Błąd podczas pobierania: {e}")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import downloader  # noqa: E402
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Download YouTube video as mp3/mp4.")
+    parser.add_argument("url", nargs="?", help="video URL (asked interactively if omitted)")
+    parser.add_argument("-f", "--format", choices=downloader.FORMATS, help="output format")
+    parser.add_argument("-o", "--output", default=os.getcwd(), help="output directory")
+    return parser.parse_args(argv)
+
+
+def show_progress(percent, speed, eta):
+    eta_text = f"{eta}s" if eta is not None else "N/A"
+    print(
+        f"\rDownloading: {percent:5.1f}% | {downloader.format_speed(speed)} | ETA: {eta_text}   ",
+        end="",
+        flush=True,
+    )
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    url = args.url or input("Enter video URL: ").strip()
+    fmt = args.format or input("Choose format (mp3/mp4): ").strip().lower()
+    if not url:
+        print("URL cannot be empty.")
+        return 2
+    if fmt not in downloader.FORMATS:
+        print(f"Invalid format. Choose one of: {', '.join(downloader.FORMATS)}.")
+        return 2
+
+    try:
+        title = downloader.download(
+            url, fmt, args.output, downloader.find_cookies(),
+            on_progress=show_progress,
+            on_status=lambda text: print(f"\n{text}"),
+        )
+    except KeyboardInterrupt:
+        print("\nCancelled.")
+        return 130
+    except Exception as e:
+        print(f"\nDownload error: {e}")
+        return 1
+    print(f"\nDownloaded: {title}")
+    return 0
+
 
 if __name__ == "__main__":
-    video_url = input("Podaj URL filmu do pobrania: ")
-    format_choice = input("Wybierz format (mp3 lub mp4): ").lower()
-    download_video(video_url, format_choice)
+    sys.exit(main())

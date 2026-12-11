@@ -17,10 +17,11 @@ class App:
         self.root = root
         self.events = queue.Queue()
         self.worker = None
+        self.cancel_event = threading.Event()
         self.output_dir = downloader.default_output_dir()
 
         root.title("YT Downloader")
-        root.geometry("600x340")
+        root.geometry("600x400")
 
         try:
             self.font = tkFont.Font(family="Roboto Mono", size=12)
@@ -64,7 +65,12 @@ class App:
             root, image=self.button_photo, text="Download", font=self.font,
             width=186, height=29, command=self.start_download,
         )
-        self.download_button.pack(pady=15)
+        self.download_button.pack(pady=(10, 4))
+        self.cancel_button = tk.Button(
+            root, text="Cancel", font=self.font, state="disabled",
+            command=self.cancel_download,
+        )
+        self.cancel_button.pack(pady=2)
 
         root.after(POLL_MS, self.poll_events)
 
@@ -86,7 +92,9 @@ class App:
         if self.worker and self.worker.is_alive():
             return
 
+        self.cancel_event.clear()
         self.download_button.config(state="disabled")
+        self.cancel_button.config(state="normal")
         self.worker = threading.Thread(
             target=self.run_download,
             args=(url, self.format_var.get(), self.output_dir),
@@ -94,14 +102,23 @@ class App:
         )
         self.worker.start()
 
+    def cancel_download(self):
+        self.cancel_event.set()
+        self.cancel_button.config(state="disabled")
+        self.progress_label.config(text="Cancelling...")
+
     def run_download(self, url, fmt, output_dir):
         """Runs in the worker thread: only talks to the UI through the queue."""
         try:
             title = downloader.download(
                 url, fmt, output_dir, downloader.find_cookies(),
                 on_progress=lambda *p: self.events.put(("progress", p)),
+                on_status=lambda text: self.events.put(("status", text)),
+                cancel_event=self.cancel_event,
             )
             self.events.put(("done", title))
+        except downloader.Cancelled:
+            self.events.put(("cancelled", None))
         except Exception as e:  # yt-dlp, ffmpeg or I/O errors alike
             self.events.put(("error", str(e)))
 
@@ -118,6 +135,10 @@ class App:
                         f"Speed: {downloader.format_speed(speed)} | ETA: {eta_text}"
                     )
                     self.progress_bar["value"] = percent
+                elif kind == "status":
+                    if not self.cancel_event.is_set():
+                        self.progress_label.config(text=payload)
+                    self.progress_bar["value"] = 100
                 else:
                     self.finish(kind, payload)
         except queue.Empty:
@@ -126,8 +147,13 @@ class App:
 
     def finish(self, kind, payload):
         self.download_button.config(state="normal")
-        self.progress_label.config(text="Progress: 0%")
+        self.cancel_button.config(state="disabled")
+        self.progress_label.config(
+            text="Cancelled." if kind == "cancelled" else "Progress: 0%"
+        )
         self.progress_bar["value"] = 0
+        if kind == "cancelled":
+            return
         if kind == "done":
             self.url_entry.delete(0, tk.END)
             messagebox.showinfo("Success", f"Downloaded: {payload}")
