@@ -29,5 +29,7 @@ jobs:
         run: python -m compileall -q .
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Lint
+        run: pip install ruff && ruff check .
       - name: Run unit tests
         run: python -m unittest discover -s tests -v

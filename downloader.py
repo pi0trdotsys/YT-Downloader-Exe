@@ -8,6 +8,10 @@ import yt_dlp
 FORMATS = ("mp3", "mp4")
 
 
+class Cancelled(Exception):
+    """Raised when the caller asked to stop a running download."""
+
+
 def resource_path(name):
     """Path to a bundled resource, works from source and from a PyInstaller exe."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +34,9 @@ def find_cookies():
     return None
 
 
-def build_options(format_choice, output_dir, cookies=None, progress_hook=None):
+def build_options(
+    format_choice, output_dir, cookies=None, progress_hook=None, postprocessor_hook=None
+):
     if format_choice not in FORMATS:
         raise ValueError(f"Invalid format {format_choice!r}, expected one of {FORMATS}")
 
@@ -55,6 +61,8 @@ def build_options(format_choice, output_dir, cookies=None, progress_hook=None):
         opts["cookiefile"] = cookies
     if progress_hook:
         opts["progress_hooks"] = [progress_hook]
+    if postprocessor_hook:
+        opts["postprocessor_hooks"] = [postprocessor_hook]
     return opts
 
 
@@ -72,18 +80,44 @@ def format_speed(speed):
     return f"{speed / (1024 * 1024):.2f} MiB/s"
 
 
-def download(url, format_choice, output_dir, cookies=None, on_progress=None):
+def download(
+    url,
+    format_choice,
+    output_dir,
+    cookies=None,
+    on_progress=None,
+    on_status=None,
+    cancel_event=None,
+):
     """Download `url` and return its title.
 
-    `on_progress(percent, speed, eta)` is called from the calling thread's
-    yt-dlp hook; the caller is responsible for getting it safely to the UI.
+    Callbacks run in the calling thread; the caller must hand their data to
+    the UI safely. `on_progress(percent, speed, eta)` fires while downloading,
+    `on_status(text)` when merging/converting starts. Setting `cancel_event`
+    (a threading.Event) aborts the download and raises `Cancelled`.
     """
 
+    def check_cancel():
+        if cancel_event is not None and cancel_event.is_set():
+            raise Cancelled()
+
     def hook(d):
-        if on_progress and d.get("status") == "downloading":
+        check_cancel()
+        if d.get("status") == "downloading" and on_progress:
             on_progress(*progress_from_hook(d))
 
-    opts = build_options(format_choice, output_dir, cookies, hook)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
+    def pp_hook(d):
+        check_cancel()
+        if d.get("status") == "started" and on_status:
+            on_status("Processing (merging / converting)...")
+
+    opts = build_options(format_choice, output_dir, cookies, hook, pp_hook)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except Exception:
+        # yt-dlp may wrap our exception; the event is the source of truth.
+        if cancel_event is not None and cancel_event.is_set():
+            raise Cancelled() from None
+        raise
     return (info or {}).get("title", "video")

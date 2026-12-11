@@ -99,3 +99,6 @@ venv/
 Thumbs.db
 *.swp
 *~
+
+# Built executables are published via GitHub Releases
+*.exe

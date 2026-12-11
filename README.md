@@ -20,20 +20,22 @@
 
 ## Tech stack
 
-- Python 3 with [yt-dlp](https://github.com/yt-dlp/yt-dlp)- Tkinter GUI (`yt-downloader-GUI.py`) with Pillow for images; download logic lives in `downloader.py`
+- Python 3 with [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+- Tkinter GUI (`yt-downloader-GUI.py`) with Pillow for images; download logic lives in `downloader.py`
 - PyInstaller (`.spec` files) to build the Windows executables
-- A simple console version is in `YT-downloader/yt.py`
+- A console version is in `YT-downloader/yt.py` (`python YT-downloader/yt.py URL -f mp3 -o DIR`), sharing `downloader.py` with the GUI
+- Ruff for linting, GitHub Actions for CI and for building release executables
 
 ## Getting started
 
 ### Run the executable
 
-No installation required. Prebuilt executables are committed in this repository, for example [`yt-downloader-GUI.exe`](yt-downloader-GUI.exe) in the repository root. There are no GitHub Releases yet.
+No installation required. Download `yt-downloader-GUI.exe` (GUI) or `yt.exe` (console) from the [Releases page](https://github.com/pi0trdotsys/YT-Downloader-Exe/releases). Executables are built by GitHub Actions when a `v*` tag is pushed. [ffmpeg](https://ffmpeg.org/) must be on your `PATH`.
 
 1. Open the application.
 2. Paste the YouTube video URL into the input field.
 3. Select the desired format (MP4 or MP3).
-4. Click the "Download" button to start the process.
+4. Click the "Download" button to start the process. Use "Cancel" to stop it.
 5. Optionally pick the target folder with the "Save to" button (default: your Downloads folder).
 6. If a `cookies.txt` file is placed next to the executable, it is used automatically (e.g. for age-restricted videos).
 
