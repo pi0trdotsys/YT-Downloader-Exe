@@ -1,6 +1,8 @@
 import ctypes
 import os
 import queue
+import subprocess
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog
@@ -19,8 +21,18 @@ ACCENT_HOVER = "#ff5a69"
 OK = "#3ddc97"
 ERROR = "#ff6b6b"
 
-FONT = "Segoe UI"
+if sys.platform == "win32":
+    FONT = "Segoe UI"
+elif sys.platform == "darwin":
+    FONT = "Helvetica Neue"
+else:
+    FONT = "DejaVu Sans"
 POLL_MS = 100
+FOOTER = "For personal use only  \u2022  " + (
+    "ffmpeg is required (brew install ffmpeg)"
+    if sys.platform == "darwin"
+    else "ffmpeg is downloaded once on first use"
+)
 WIDTH = 620
 PAD = 28
 INNER = WIDTH - 2 * PAD
@@ -207,10 +219,11 @@ class App:
         root.title("YT Downloader")
         root.configure(bg=BG)
         root.resizable(False, False)
-        try:
-            root.iconbitmap(downloader.resource_path("yt_2.ico"))
-        except tk.TclError:
-            pass
+        if sys.platform == "win32":
+            try:
+                root.iconbitmap(downloader.resource_path("yt_2.ico"))
+            except tk.TclError:
+                pass
 
         self._build_header()
         self._build_form()
@@ -221,7 +234,7 @@ class App:
         self.main_button.pack(padx=px(PAD), pady=(px(20), 0))
         self._build_progress()
         tk.Label(
-            root, text="For personal use only  •  ffmpeg is downloaded once on first use",
+            root, text=FOOTER,
             bg=BG, fg=MUTED, font=(FONT, 8),
         ).pack(pady=(px(14), px(12)))
 
@@ -346,8 +359,14 @@ class App:
             self.folder_button.itemconfig(self.folder_button.label, text=self._folder_text())
 
     def open_folder(self):
-        if hasattr(os, "startfile"):
+        if sys.platform == "win32":
             os.startfile(self.output_dir)
+        else:
+            opener = "open" if sys.platform == "darwin" else "xdg-open"
+            try:
+                subprocess.Popen([opener, self.output_dir])
+            except OSError:
+                pass
 
     def _set_busy(self, busy):
         self.busy = busy
@@ -465,8 +484,7 @@ class App:
             self.url_entry.delete(0, tk.END)
             title = payload if len(payload) <= 70 else payload[:67] + "..."
             self._set_status(f"Saved: {title}", OK)
-            if hasattr(os, "startfile"):
-                self.open_label.pack(side="right", padx=(px(10), 0))
+            self.open_label.pack(side="right", padx=(px(10), 0))
         elif kind == "cancelled":
             self._set_status("Cancelled.", MUTED)
         else:

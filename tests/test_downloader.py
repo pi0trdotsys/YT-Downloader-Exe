@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -87,12 +88,23 @@ class CancelTests(unittest.TestCase):
             self.assertEqual(downloader.download("u", "mp4", "out"), "My video")
 
 
-def make_zip(tools=("ffmpeg.exe", "ffprobe.exe")):
+def make_zip(tools=downloader.FFMPEG_TOOLS):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for tool in tools:
             zf.writestr(f"ffmpeg-x/bin/{tool}", b"binary:" + tool.encode())
         zf.writestr("ffmpeg-x/../evil.txt", b"never extracted")
+    return buf.getvalue()
+
+
+def make_tar_xz(tools=downloader.FFMPEG_TOOLS):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as tf:
+        for tool in tools:
+            data = b"binary:" + tool.encode()
+            info = tarfile.TarInfo(f"ffmpeg-x/bin/{tool}")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
     return buf.getvalue()
 
 
@@ -121,22 +133,58 @@ class FfmpegInstallTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_address[1]}/"
 
-    def install(self, archive, checksum=None, **kwargs):
+    def install(self, archive, checksum=None, name=None, **kwargs):
+        name = name or self.NAME
         digest = checksum or hashlib.sha256(archive).hexdigest()
-        url = self.serve({self.NAME: archive,
-                          "checksums.sha256": f"{digest}  {self.NAME}\n".encode()})
+        url = self.serve({name: archive,
+                          "checksums.sha256": f"{digest}  {name}\n".encode()})
         target = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, target, True)
         return target, lambda: downloader.install_ffmpeg(
-            base_url=url, target_dir=target, archive_name=self.NAME, **kwargs
+            base_url=url, target_dir=target, archive_name=name, **kwargs
         )
 
     def test_installs_only_the_two_tools(self):
         calls = []
         _, run = self.install(make_zip(), on_progress=lambda *a: calls.append(a))
         result = run()
-        self.assertEqual(sorted(os.listdir(result)), ["ffmpeg.exe", "ffprobe.exe"])
+        self.assertEqual(sorted(os.listdir(result)), sorted(downloader.FFMPEG_TOOLS))
         self.assertTrue(calls and calls[-1][0] == 100.0)
+
+    def test_installs_from_tar_xz(self):
+        _, run = self.install(make_tar_xz(), name="test-build.tar.xz")
+        result = run()
+        self.assertEqual(sorted(os.listdir(result)), sorted(downloader.FFMPEG_TOOLS))
+
+    def test_tar_xz_without_ffprobe_is_rejected(self):
+        _, run = self.install(make_tar_xz(tools=downloader.FFMPEG_TOOLS[:1]),
+                              name="test-build.tar.xz")
+        with self.assertRaises(downloader.FfmpegSetupError):
+            run()
+
+    def test_macos_has_no_auto_download(self):
+        from unittest import mock
+
+        with mock.patch.object(downloader.sys, "platform", "darwin"):
+            self.assertIsNone(downloader._ffmpeg_archive_name())
+            with self.assertRaises(downloader.FfmpegSetupError) as ctx:
+                downloader.install_ffmpeg()
+        self.assertIn("brew install ffmpeg", str(ctx.exception))
+
+    def test_archive_names_per_platform(self):
+        from unittest import mock
+
+        cases = [
+            ("win32", "AMD64", "ffmpeg-master-latest-win64-gpl.zip"),
+            ("win32", "ARM64", "ffmpeg-master-latest-winarm64-gpl.zip"),
+            ("linux", "x86_64", "ffmpeg-master-latest-linux64-gpl.tar.xz"),
+            ("linux", "aarch64", "ffmpeg-master-latest-linuxarm64-gpl.tar.xz"),
+            ("linux", "riscv64", None),
+        ]
+        for plat, machine, expected in cases:
+            with mock.patch.object(downloader.sys, "platform", plat), \
+                    mock.patch.object(downloader.platform, "machine", return_value=machine):
+                self.assertEqual(downloader._ffmpeg_archive_name(), expected, (plat, machine))
 
     def test_bad_checksum_is_rejected(self):
         target, run = self.install(make_zip(), checksum="0" * 64)

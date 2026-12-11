@@ -1,10 +1,12 @@
 """Download logic shared by the GUI (no Tkinter imports here)."""
 
 import hashlib
+import lzma
 import os
 import platform
 import shutil
 import sys
+import tarfile
 import time
 import urllib.request
 import zipfile
@@ -15,7 +17,11 @@ FORMATS = ("mp3", "mp4")
 
 
 FFMPEG_RELEASE_URL = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/"
-FFMPEG_TOOLS = ("ffmpeg.exe", "ffprobe.exe")
+FFMPEG_TOOLS = (
+    ("ffmpeg.exe", "ffprobe.exe") if sys.platform == "win32" else ("ffmpeg", "ffprobe")
+)
+# GUI apps started from Finder/launchers often miss Homebrew in PATH.
+EXTRA_BIN_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 
 
 class Cancelled(Exception):
@@ -49,9 +55,14 @@ def find_cookies():
 
 
 def ffmpeg_install_dir():
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(
-        os.path.expanduser("~"), ".local", "share"
-    )
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(
+            os.path.expanduser("~"), ".local", "share"
+        )
     return os.path.join(base, "YT-Downloader", "ffmpeg")
 
 
@@ -60,15 +71,58 @@ def find_ffmpeg():
     local = ffmpeg_install_dir()
     if all(os.path.isfile(os.path.join(local, tool)) for tool in FFMPEG_TOOLS):
         return local
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    search = os.pathsep.join([os.environ.get("PATH", ""), *EXTRA_BIN_DIRS])
+    ffmpeg = shutil.which("ffmpeg", path=search)
+    ffprobe = shutil.which("ffprobe", path=search)
     if ffmpeg and ffprobe and os.path.dirname(ffmpeg) == os.path.dirname(ffprobe):
         return os.path.dirname(ffmpeg)
     return None
 
 
 def _ffmpeg_archive_name():
-    arch = "winarm64" if platform.machine().lower() in ("arm64", "aarch64") else "win64"
-    return f"ffmpeg-master-latest-{arch}-gpl.zip"
+    """Name of the official build for this OS/CPU, or None if there is none."""
+    machine = platform.machine().lower()
+    arm = machine in ("arm64", "aarch64")
+    if sys.platform == "win32":
+        return f"ffmpeg-master-latest-{'winarm64' if arm else 'win64'}-gpl.zip"
+    if sys.platform.startswith("linux") and (arm or machine in ("x86_64", "amd64")):
+        return f"ffmpeg-master-latest-{'linuxarm64' if arm else 'linux64'}-gpl.tar.xz"
+    return None
+
+
+def _extract_tools(archive, archive_name, target_dir):
+    """Write only ffmpeg and ffprobe from a .zip/.tar.xz build into target_dir."""
+
+    def write(tool, src):
+        tmp = os.path.join(target_dir, tool + ".tmp")
+        with open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, os.path.join(target_dir, tool))
+
+    try:
+        if archive_name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as zf:
+                names = {os.path.basename(n): n for n in zf.namelist()
+                         if "/bin/" in n and not n.endswith("/")}
+                missing = [t for t in FFMPEG_TOOLS if t not in names]
+                if missing:
+                    raise FfmpegSetupError(f"{missing[0]} is missing from the ffmpeg archive.")
+                for tool in FFMPEG_TOOLS:
+                    with zf.open(names[tool]) as src:
+                        write(tool, src)
+        else:
+            with tarfile.open(archive, "r:xz") as tf:
+                members = {os.path.basename(m.name): m for m in tf.getmembers()
+                           if m.isfile() and "/bin/" in m.name}
+                missing = [t for t in FFMPEG_TOOLS if t not in members]
+                if missing:
+                    raise FfmpegSetupError(f"{missing[0]} is missing from the ffmpeg archive.")
+                for tool in FFMPEG_TOOLS:
+                    src = tf.extractfile(members[tool])
+                    write(tool, src)
+    except (zipfile.BadZipFile, tarfile.TarError, lzma.LZMAError, EOFError) as e:
+        raise FfmpegSetupError("The ffmpeg archive is corrupt.") from e
 
 
 def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_dir=None,
@@ -76,16 +130,19 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
     """One-time download of ffmpeg + ffprobe into the user's data folder.
 
     The archive comes from yt-dlp's official FFmpeg-Builds releases and is
-    verified against the checksums published next to it. Windows only.
-    Returns the directory containing the tools.
+    verified against the checksums published next to it. Available on Windows and
+    Linux; macOS needs a package manager. Returns the directory with the tools.
     """
-    if base_url is None and sys.platform != "win32":
-        raise FfmpegSetupError(
-            "ffmpeg was not found. Please install it with your package manager."
+    archive_name = archive_name or _ffmpeg_archive_name()
+    if archive_name is None:
+        hint = (
+            "Install it with Homebrew: brew install ffmpeg"
+            if sys.platform == "darwin"
+            else "Install it with your package manager."
         )
+        raise FfmpegSetupError(f"ffmpeg was not found. {hint}")
     base_url = base_url or FFMPEG_RELEASE_URL
     target_dir = target_dir or ffmpeg_install_dir()
-    archive_name = archive_name or _ffmpeg_archive_name()
     os.makedirs(target_dir, exist_ok=True)
     part = os.path.join(target_dir, archive_name + ".part")
 
@@ -127,20 +184,7 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
         if sha.hexdigest() != expected:
             raise FfmpegSetupError("Downloaded ffmpeg failed its checksum check.")
 
-        try:
-            with zipfile.ZipFile(part) as zf:
-                names = {os.path.basename(n): n for n in zf.namelist()
-                         if "/bin/" in n and not n.endswith("/")}
-                for tool in FFMPEG_TOOLS:
-                    if tool not in names:
-                        raise FfmpegSetupError(f"{tool} is missing from the ffmpeg archive.")
-                for tool in FFMPEG_TOOLS:  # only these two names are ever written
-                    tmp = os.path.join(target_dir, tool + ".tmp")
-                    with zf.open(names[tool]) as src, open(tmp, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    os.replace(tmp, os.path.join(target_dir, tool))
-        except zipfile.BadZipFile as e:
-            raise FfmpegSetupError("The ffmpeg archive is corrupt.") from e
+        _extract_tools(part, archive_name, target_dir)
     finally:
         if os.path.exists(part):
             os.remove(part)
