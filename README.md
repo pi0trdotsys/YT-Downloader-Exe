@@ -30,7 +30,7 @@
 
 ### Run the executable
 
-No installation required. Download `yt-downloader-GUI.exe` (GUI) or `yt.exe` (console) from the [Releases page](https://github.com/pi0trdotsys/YT-Downloader-Exe/releases). Executables are built by GitHub Actions when a `v*` tag is pushed. [ffmpeg](https://ffmpeg.org/) must be on your `PATH`.
+No installation required. Download `yt-downloader-GUI.exe` (GUI) or `yt.exe` (console) from the [Releases page](https://github.com/pi0trdotsys/YT-Downloader-Exe/releases). Executables are built by GitHub Actions when a `v*` tag is pushed. On the first download the app fetches [ffmpeg](https://ffmpeg.org/) once (about 200 MB, from [yt-dlp's official FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds), verified with SHA-256) into `%LOCALAPPDATA%\YT-Downloader\ffmpeg`. If ffmpeg is already on your `PATH`, that copy is used instead.
 
 1. Open the application.
 2. Paste the YouTube video URL into the input field.
@@ -49,7 +49,7 @@ To build and run the project from source or make any modifications, you'll need:
    pip install -r requirements.txt
    ```
 
-The GUI uses Tkinter (bundled with Python). [ffmpeg](https://ffmpeg.org/) must be on your `PATH` (needed for MP3 conversion and for merging MP4 video and audio).
+The GUI uses Tkinter (bundled with Python). ffmpeg is needed for MP3 conversion and for merging MP4 video and audio. On Windows it is downloaded automatically on first use; on other systems install it with your package manager.
 
 Run the app with `python yt-downloader-GUI.py` and the tests with `python -m unittest discover -s tests`.
 

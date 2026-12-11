@@ -202,6 +202,7 @@ class App:
         self.output_dir = downloader.default_output_dir()
         self.busy = False
         self.cancelling = False
+        self.phase = "Downloading..."
 
         root.title("YT Downloader")
         root.configure(bg=BG)
@@ -220,7 +221,7 @@ class App:
         self.main_button.pack(padx=px(PAD), pady=(px(20), 0))
         self._build_progress()
         tk.Label(
-            root, text="For personal use only  •  ffmpeg is required for MP3 and merging",
+            root, text="For personal use only  •  ffmpeg is downloaded once on first use",
             bg=BG, fg=MUTED, font=(FONT, 8),
         ).pack(pady=(px(14), px(12)))
 
@@ -379,6 +380,7 @@ class App:
 
         self.cancel_event.clear()
         self.cancelling = False
+        self.phase = "Downloading..."
         self.open_label.pack_forget()
         self.percent_label.config(text="0%")
         self.detail_label.config(text="")
@@ -402,6 +404,13 @@ class App:
     def run_download(self, url, fmt, output_dir):
         """Runs in the worker thread: only talks to the UI through the queue."""
         try:
+            if downloader.find_ffmpeg() is None:
+                self.events.put(("phase", "Setting up ffmpeg (one-time download)..."))
+                downloader.install_ffmpeg(
+                    on_progress=lambda *p: self.events.put(("progress", p)),
+                    cancel_event=self.cancel_event,
+                )
+                self.events.put(("phase", "Downloading..."))
             title = downloader.download(
                 url, fmt, output_dir, downloader.find_cookies(),
                 on_progress=lambda *p: self.events.put(("progress", p)),
@@ -422,6 +431,12 @@ class App:
                 if kind == "progress":
                     if not self.cancelling:
                         self.show_progress(*payload)
+                elif kind == "phase":
+                    self.phase = payload
+                    if not self.cancelling:
+                        self.progress_bar.set(0)
+                        self.percent_label.config(text="0%")
+                        self._set_status(payload, MUTED)
                 elif kind == "status":
                     if not self.cancelling:
                         self.percent_label.config(text="100%")
@@ -439,7 +454,7 @@ class App:
         self.percent_label.config(text=f"{percent:.0f}%")
         self.detail_label.config(text=f"{downloader.format_speed(speed)}   •   {eta_text}")
         self.progress_bar.set(percent)
-        self._set_status("Downloading...", MUTED)
+        self._set_status(self.phase, MUTED)
 
     def finish(self, kind, payload):
         self._set_busy(False)
