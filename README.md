@@ -31,8 +31,8 @@ Paste a link, choose the format and quality, and the file lands in your Download
 - **Sound as MP3:** choose 128, 192 or 320 kbps.
 - **Smart link field:** a copied YouTube link is filled in for you, the title and length appear before the download, and mistakes are flagged while you type. The right-click menu has Cut, Copy and Paste.
 - **One link, one video:** links with `&list=` download a single video, not the whole playlist.
-- **Clear progress:** percentage, speed and time left in the window, and the percentage also in its title.
-- **Keyboard:** Enter starts the download and Esc cancels it.
+- **Clear progress:** percentage, speed and time left in the window, and the percentage also in its title. Enter starts the download and Esc cancels it.
+- **Update notice:** when a newer yt-dlp is out, a line at the bottom of the window tells you.
 - **Remembers your choices:** the last format, the quality for each format and the folder, with an **Open folder** shortcut when the file is ready.
 - **Little setup:** on Windows and Linux ffmpeg is downloaded by itself on first use.
 - **Restricted videos:** a `cookies.txt` file next to the program is used automatically, for example for age-restricted videos.
@@ -106,6 +106,7 @@ MP3 conversion and joining MP4 video with sound need [ffmpeg](https://ffmpeg.org
 ## Privacy
 
 - The app connects to YouTube to look up and download the video, and to GitHub to fetch ffmpeg (once, on Windows and Linux only).
+- Each time the window opens, the app asks the Python package index (PyPI) for the number of the latest yt-dlp version. The console version does not do this.
 - When the link field is empty and you switch to the window, the app checks the clipboard for a YouTube link. It ignores everything else.
 - The settings stay on your computer, in a `YT-Downloader/settings.json` file in your user folder.
 - `cookies.txt` can contain your login session, so do not share it with anyone.
@@ -140,7 +141,7 @@ Suggestions and improvements are welcome: open an issue or a pull request.
 Stable, with low activity. Known limitations:
 
 - The builds are not signed, so Windows and macOS show a warning on the first start.
-- yt-dlp is built into the executables. When YouTube changes something and downloads stop working, you need a newer release.
+- yt-dlp is built into the executables. When YouTube changes something and downloads stop working, you need a newer release. The window tells you when a newer yt-dlp is out, and a click on that line opens the releases page.
 - The interface is in English only.
 
 ## License
