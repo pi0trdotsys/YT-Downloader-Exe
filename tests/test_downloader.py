@@ -1,6 +1,7 @@
 import hashlib
 import http.server
 import io
+import json
 import os
 import shutil
 import sys
@@ -108,9 +109,7 @@ def make_tar_xz(tools=downloader.FFMPEG_TOOLS):
     return buf.getvalue()
 
 
-class FfmpegInstallTests(unittest.TestCase):
-    NAME = "test-build.zip"
-
+class LocalServerTestCase(unittest.TestCase):
     def serve(self, files):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -132,6 +131,10 @@ class FfmpegInstallTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_address[1]}/"
+
+
+class FfmpegInstallTests(LocalServerTestCase):
+    NAME = "test-build.zip"
 
     def install(self, archive, checksum=None, name=None, **kwargs):
         name = name or self.NAME
@@ -214,6 +217,30 @@ class FfmpegInstallTests(unittest.TestCase):
             open(os.path.join(folder, tool), "wb").close()
         with mock.patch.object(downloader, "ffmpeg_install_dir", return_value=folder):
             self.assertEqual(downloader.find_ffmpeg(), folder)
+
+
+class YtDlpUpdateTests(LocalServerTestCase):
+    def check(self, latest, ours):
+        from unittest import mock
+
+        url = self.serve({"json": json.dumps({"info": {"version": latest}}).encode()}) + "json"
+        with mock.patch.object(downloader.yt_dlp.version, "__version__", ours):
+            return downloader.newer_yt_dlp(url)
+
+    def test_newer_release_is_returned(self):
+        self.assertEqual(self.check("2026.12.12", "2025.01.15"), "2026.12.12")
+        self.assertEqual(self.check("2025.10.1", "2025.09.30"), "2025.10.1")
+        self.assertEqual(self.check("2025.1.15.1", "2025.01.15"), "2025.1.15.1")
+
+    def test_same_version_without_leading_zeros_is_not_newer(self):
+        self.assertIsNone(self.check("2025.1.15", "2025.01.15"))
+
+    def test_nightly_build_is_not_reported_as_old(self):
+        self.assertIsNone(self.check("2025.1.15", "2025.01.20.232323"))
+
+    def test_no_connection_raises(self):
+        with self.assertRaises(downloader.yt_dlp.utils.YoutubeDLError):
+            downloader.newer_yt_dlp("http://127.0.0.1:1/json")
 
 
 class QualityAndUrlTests(unittest.TestCase):

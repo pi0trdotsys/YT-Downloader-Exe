@@ -1,6 +1,7 @@
 """Download logic shared by the GUI (no Tkinter imports here)."""
 
 import hashlib
+import json
 import lzma
 import os
 import platform
@@ -26,6 +27,7 @@ FFMPEG_TOOLS = (
 )
 # GUI apps started from Finder/launchers often miss Homebrew in PATH.
 EXTRA_BIN_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+YT_DLP_PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
 
 
 class Cancelled(Exception):
@@ -56,6 +58,29 @@ def find_cookies():
         if os.path.isfile(path):
             return path
     return None
+
+
+def yt_dlp_version():
+    """Version of the yt-dlp in use (the executables have it built in)."""
+    return yt_dlp.version.__version__
+
+
+def _version_numbers(version):
+    """"2026.01.05" and "2026.1.5" both give (2026, 1, 5)."""
+    match = re.match(r"\d+(\.\d+)*", version)
+    return tuple(int(n) for n in match.group().split(".")) if match else ()
+
+
+def newer_yt_dlp(url=YT_DLP_PYPI_URL):
+    """Latest yt-dlp release if it is newer than the one in use, else None.
+
+    Uses yt-dlp's own networking, so proxies and certificates work as they do for
+    downloads. Raises if PyPI cannot be reached or its answer makes no sense.
+    """
+    opts = {"quiet": True, "no_warnings": True, "socket_timeout": 10}
+    with yt_dlp.YoutubeDL(opts, auto_init=False) as ydl, ydl.urlopen(url) as response:
+        latest = json.load(response)["info"]["version"]
+    return latest if _version_numbers(latest) > _version_numbers(yt_dlp_version()) else None
 
 
 def ffmpeg_install_dir():

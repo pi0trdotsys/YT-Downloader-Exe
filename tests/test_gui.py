@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -36,12 +37,18 @@ class GuiSmokeTests(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.set_newer_yt_dlp(return_value=None)  # tests never ask PyPI
         try:
             self.root = tk.Tk()
         except tk.TclError as e:  # headless machine without a display
             self.skipTest(f"no display: {e}")
         self.addCleanup(self.root.destroy)
         self.app = self.gui.App(self.root)
+
+    def set_newer_yt_dlp(self, **kwargs):
+        patcher = mock.patch.object(self.gui.downloader, "newer_yt_dlp", **kwargs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_empty_url_shows_message(self):
         self.app.start_download()
@@ -104,6 +111,42 @@ class GuiSmokeTests(unittest.TestCase):
         text = app.info_label.cget("text")
         self.assertIn("My clip", text)
         self.assertIn("2:05", text)
+
+    def test_newer_yt_dlp_adds_a_line_below_the_footer(self):
+        app = self.app
+        self.assertEqual(app.update_label.winfo_manager(), "")
+        before = self.root.winfo_reqheight()
+        app.events.put(("yt-dlp", "2099.1.1"))
+        with mock.patch.object(self.root, "geometry") as geometry:
+            app.poll_events()
+        self.assertEqual(app.update_label.winfo_manager(), "pack")
+        self.assertIn("2099.1.1", app.update_label.cget("text"))
+        self.assertIn(self.gui.downloader.yt_dlp_version(), app.update_label.cget("text"))
+        # The window has a fixed size, so it must grow by the new line.
+        after = self.root.winfo_reqheight()
+        self.assertGreater(after, before)
+        geometry.assert_called_once_with(f"{self.gui.px(self.gui.WIDTH)}x{after}")
+
+    def test_update_advice_depends_on_how_the_app_runs(self):
+        self.app.show_update_notice("2099.1.1")
+        self.assertIn("pip install -U yt-dlp", self.app.update_label.cget("text"))
+        with mock.patch.object(self.gui.sys, "frozen", True, create=True):
+            self.app.show_update_notice("2099.1.1")
+        self.assertNotIn("pip", self.app.update_label.cget("text"))
+
+    def test_window_opens_before_the_update_check_answers(self):
+        window_is_open = threading.Event()
+        self.set_newer_yt_dlp(
+            side_effect=lambda: "2099.1.1" if window_is_open.wait(10) else None
+        )
+        app = self.gui.App(tk.Toplevel(self.root))
+        window_is_open.set()
+        self.assertEqual(app.events.get(timeout=10), ("yt-dlp", "2099.1.1"))
+
+    def test_failed_update_check_is_silent(self):
+        self.set_newer_yt_dlp(side_effect=OSError("no network"))
+        self.app.check_yt_dlp()
+        self.assertTrue(self.app.events.empty())
 
     def test_clipboard_youtube_link_is_prefilled(self):
         app = self.app
