@@ -23,19 +23,20 @@ Wklejasz link, wybierasz format i jakość, a plik trafia do folderu Pobrane. To
 
 | Wklej link | Pobieranie | Gotowe |
 |:---:|:---:|:---:|
-| <img src="img/gui-ready.png" width="280" alt="Okno z wklejonym linkiem, pod nim tytuł filmu, wybrane MP3 192 kbps i czerwony przycisk Download"> | <img src="img/gui-downloading.png" width="280" alt="Pobieranie w toku: 42%, prędkość, pozostały czas i przycisk Cancel"> | <img src="img/gui-done.png" width="280" alt="Pobieranie zakończone: 100%, nazwa zapisanego pliku i odnośnik Open folder"> |
+| <img src="img/pl/gui-ready.png" width="280" alt="Okno z wklejonym linkiem, pod nim tytuł filmu, wybrane MP3 192 kbps i czerwony przycisk Pobierz"> | <img src="img/pl/gui-downloading.png" width="280" alt="Pobieranie w toku: 42%, prędkość, pozostały czas i przycisk Anuluj"> | <img src="img/pl/gui-done.png" width="280" alt="Pobieranie zakończone: 100%, nazwa zapisanego pliku i odnośnik Otwórz folder"> |
 
 ## Funkcje
 
 - **Film jako MP4:** do wyboru jest najlepsza jakość, 1080p, 720p lub 480p. ffmpeg łączy obraz i dźwięk w prawdziwy plik `.mp4`.
 - **Dźwięk jako MP3:** do wyboru jest 128, 192 lub 320 kbps.
-- **Sprytne pole linku:** skopiowany link z YouTube wpisuje się sam, tytuł i długość widać przed pobraniem, a błędy już w trakcie pisania. Menu pod prawym przyciskiem ma opcje Wytnij, Kopiuj i Wklej (Cut, Copy, Paste).
+- **Sprytne pole linku:** skopiowany link z YouTube wpisuje się sam, tytuł i długość widać przed pobraniem, a błędy już w trakcie pisania. Menu pod prawym przyciskiem ma opcje Wytnij, Kopiuj i Wklej.
 - **Jeden link, jeden film:** z linku z `&list=` pobiera się jeden film, a nie cała playlista.
 - **Czytelny postęp:** procent, prędkość i pozostały czas w oknie, a procent także w jego tytule. Enter zaczyna pobieranie, a Esc je przerywa.
 - **Informacja o aktualizacji:** gdy wyjdzie nowszy yt-dlp, mówi o tym wiersz na dole okna.
-- **Pamięta Twoje wybory:** ostatni format, jakość dla każdego formatu i folder, a gdy plik jest gotowy, pokazuje skrót **Open folder**.
+- **Pamięta Twoje wybory:** ostatni format, jakość dla każdego formatu i folder, a gdy plik jest gotowy, pokazuje skrót **Otwórz folder**.
 - **Prawie bez przygotowań:** na Windowsie i Linuksie ffmpeg pobiera się sam przy pierwszym użyciu.
 - **Filmy z ograniczeniami:** plik `cookies.txt` obok programu jest używany automatycznie, na przykład przy filmach z ograniczeniem wieku.
+- **Po polsku i po angielsku:** aplikacja mówi w języku systemu, a mały przełącznik w oknie zmienia go od razu.
 - **Ciemny motyw:** także na pasku tytułu w Windowsie, z ostrym obrazem na ekranach HiDPI.
 
 ## Jak zacząć
@@ -82,10 +83,10 @@ pyinstaller --noconfirm --onefile --name yt --paths . YT-downloader/yt.py
 
 ## Obsługa
 
-1. Otwórz aplikację i wklej link do filmu albo kliknij **Paste**. Skopiowany link z YouTube wpisze się sam.
+1. Otwórz aplikację i wklej link do filmu albo kliknij **Wklej**. Skopiowany link z YouTube wpisze się sam.
 2. Wybierz MP4 lub MP3 oraz jakość.
-3. Jeśli chcesz, kliknij folder pod napisem **Save to** i wskaż inny. Domyślnie jest to folder Pobrane.
-4. Kliknij **Download** albo naciśnij Enter. **Cancel** lub Esc przerywa pobieranie.
+3. Jeśli chcesz, kliknij folder pod napisem **Zapisz w** i wskaż inny. Domyślnie jest to folder Pobrane.
+4. Kliknij **Pobierz** albo naciśnij Enter. **Anuluj** lub Esc przerywa pobieranie.
 
 ### Wersja konsolowa
 
@@ -93,7 +94,7 @@ pyinstaller --noconfirm --onefile --name yt --paths . YT-downloader/yt.py
 python YT-downloader/yt.py "https://www.youtube.com/watch?v=XXXXXXXXXXX" -f mp3 -o muzyka
 ```
 
-`-f` to format (`mp3` lub `mp4`), a `-o` to folder (domyślnie bieżący). Bez linku lub formatu program o nie zapyta. Jakość jest tu stała: 192 kbps dla MP3 i najlepsza dostępna dla MP4. Pobrane pliki `yt-…` przyjmują te same opcje.
+`-f` to format (`mp3` lub `mp4`), a `-o` to folder (domyślnie bieżący). Bez linku lub formatu program o nie zapyta. Opcja `--lang pl` lub `--lang en` ustawia język komunikatów; domyślnie jest taki, jak wybrany w oknie. Jakość jest tu stała: 192 kbps dla MP3 i najlepsza dostępna dla MP4. Pobrane pliki `yt-…` przyjmują te same opcje.
 
 ### ffmpeg
 
@@ -133,6 +134,7 @@ Testy okna wymagają ekranu i bez niego są pomijane. GitHub Actions uruchamia w
 | `YT-downloader/yt.py` | wersja konsolowa |
 | `downloader.py` | pobieranie i ffmpeg, wspólne dla obu |
 | `settings.py` | zapisane ustawienia |
+| `i18n.py` | wszystkie teksty po polsku i angielsku |
 
 Uwagi i poprawki są mile widziane: otwórz zgłoszenie albo pull request.
 
@@ -142,7 +144,7 @@ Stabilny, zmiany są rzadkie. Znane ograniczenia:
 
 - Pliki nie są podpisane, więc Windows i macOS pokazują ostrzeżenie przy pierwszym uruchomieniu.
 - yt-dlp jest wbudowany w pliki wykonywalne. Gdy YouTube coś zmieni i pobieranie przestanie działać, potrzebne jest nowsze wydanie. Okno informuje, że wyszedł nowszy yt-dlp, a kliknięcie tego wiersza otwiera stronę z wydaniami.
-- Interfejs jest tylko po angielsku.
+- Komunikaty o błędach, które pochodzą z samego yt-dlp, są tylko po angielsku.
 
 ## Licencja
 

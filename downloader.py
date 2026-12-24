@@ -15,6 +15,8 @@ import zipfile
 
 import yt_dlp
 
+from i18n import decimal, t
+
 FORMATS = ("mp3", "mp4")
 MP3_QUALITIES = ("128", "192", "320")  # kbps
 MP4_QUALITIES = ("best", "1080", "720", "480")  # max height in pixels
@@ -35,7 +37,14 @@ class Cancelled(Exception):
 
 
 class FfmpegSetupError(Exception):
-    """ffmpeg could not be downloaded or verified."""
+    """ffmpeg could not be downloaded or verified. Its text follows the chosen language."""
+
+    def __init__(self, key, **params):
+        super().__init__(key, params)
+        self.key, self.params = key, params
+
+    def __str__(self):
+        return t(self.key, **self.params)
 
 
 def resource_path(name):
@@ -136,7 +145,7 @@ def _extract_tools(archive, archive_name, target_dir):
                          if "/bin/" in n and not n.endswith("/")}
                 missing = [t for t in FFMPEG_TOOLS if t not in names]
                 if missing:
-                    raise FfmpegSetupError(f"{missing[0]} is missing from the ffmpeg archive.")
+                    raise FfmpegSetupError("ffmpeg_not_in_archive", tool=missing[0])
                 for tool in FFMPEG_TOOLS:
                     with zf.open(names[tool]) as src:
                         write(tool, src)
@@ -146,12 +155,12 @@ def _extract_tools(archive, archive_name, target_dir):
                            if m.isfile() and "/bin/" in m.name}
                 missing = [t for t in FFMPEG_TOOLS if t not in members]
                 if missing:
-                    raise FfmpegSetupError(f"{missing[0]} is missing from the ffmpeg archive.")
+                    raise FfmpegSetupError("ffmpeg_not_in_archive", tool=missing[0])
                 for tool in FFMPEG_TOOLS:
                     src = tf.extractfile(members[tool])
                     write(tool, src)
     except (zipfile.BadZipFile, tarfile.TarError, lzma.LZMAError, EOFError) as e:
-        raise FfmpegSetupError("The ffmpeg archive is corrupt.") from e
+        raise FfmpegSetupError("ffmpeg_corrupt") from e
 
 
 def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_dir=None,
@@ -164,12 +173,9 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
     """
     archive_name = archive_name or _ffmpeg_archive_name()
     if archive_name is None:
-        hint = (
-            "Install it with Homebrew: brew install ffmpeg"
-            if sys.platform == "darwin"
-            else "Install it with your package manager."
+        raise FfmpegSetupError(
+            "ffmpeg_missing_mac" if sys.platform == "darwin" else "ffmpeg_missing"
         )
-        raise FfmpegSetupError(f"ffmpeg was not found. {hint}")
     base_url = base_url or FFMPEG_RELEASE_URL
     target_dir = target_dir or ffmpeg_install_dir()
     os.makedirs(target_dir, exist_ok=True)
@@ -188,7 +194,7 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
                 None,
             )
             if not expected:
-                raise FfmpegSetupError(f"No checksum published for {archive_name}.")
+                raise FfmpegSetupError("ffmpeg_no_checksum", archive=archive_name)
 
             sha = hashlib.sha256()
             with urllib.request.urlopen(base_url + archive_name, timeout=30) as r, \
@@ -208,10 +214,10 @@ def install_ffmpeg(on_progress=None, cancel_event=None, base_url=None, target_di
                         eta = int((total - done) / speed) if total and speed else None
                         on_progress(done * 100.0 / total if total else 0.0, speed, eta)
         except OSError as e:  # URLError, timeouts, disk errors
-            raise FfmpegSetupError(f"Could not download ffmpeg: {e}") from e
+            raise FfmpegSetupError("ffmpeg_download_failed", error=e) from e
 
         if sha.hexdigest() != expected:
-            raise FfmpegSetupError("Downloaded ffmpeg failed its checksum check.")
+            raise FfmpegSetupError("ffmpeg_bad_checksum")
 
         _extract_tools(part, archive_name, target_dir)
     finally:
@@ -275,8 +281,12 @@ def progress_from_hook(d):
 
 def format_speed(speed):
     if not speed:
-        return "N/A"
-    return f"{speed / (1024 * 1024):.2f} MiB/s"
+        return t("speed_unknown")
+    return f"{decimal(speed / (1024 * 1024), 2)} MiB/s"
+
+
+def format_time_left(seconds):
+    return t("time_left_unknown") if seconds is None else t("time_left", seconds=seconds)
 
 
 _URL_RE = re.compile(
@@ -345,7 +355,7 @@ def download(
 
     Callbacks run in the calling thread; the caller must hand their data to
     the UI safely. `on_progress(percent, speed, eta)` fires while downloading,
-    `on_status(text)` when merging/converting starts. Setting `cancel_event`
+    `on_status(key)` when merging/converting starts, with a key for i18n.t(). Setting `cancel_event`
     (a threading.Event) aborts the download and raises `Cancelled`.
     """
 
@@ -361,7 +371,7 @@ def download(
     def pp_hook(d):
         check_cancel()
         if d.get("status") == "started" and on_status:
-            on_status("Processing (merging / converting)...")
+            on_status("processing")
 
     opts = build_options(
         format_choice, output_dir, cookies, hook, pp_hook, ffmpeg_dir=find_ffmpeg(),

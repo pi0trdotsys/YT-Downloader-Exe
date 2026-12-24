@@ -30,9 +30,15 @@ class SettingsTests(unittest.TestCase):
 
     def test_roundtrip(self):
         values = {"format": "mp4", "quality_mp3": "320", "quality_mp4": "720",
-                  "output_dir": self.dir}
+                  "output_dir": self.dir, "language": "pl"}
         settings.save(values)
         self.assertEqual(settings.load(), values)
+
+    def test_file_from_before_the_language_choice_loads_the_same(self):
+        old = {"format": "mp4", "quality_mp3": "320", "quality_mp4": "720",
+               "output_dir": self.dir}
+        self.write_raw(json.dumps(old))
+        self.assertEqual(settings.load(), {**old, "language": "auto"})
 
     def test_corrupt_file_falls_back_to_defaults(self):
         self.write_raw("{not json")
@@ -40,12 +46,14 @@ class SettingsTests(unittest.TestCase):
 
     def test_invalid_values_are_ignored_individually(self):
         self.write_raw(json.dumps({"format": "avi", "quality_mp3": "320",
-                                   "quality_mp4": 5, "output_dir": "/does/not/exist"}))
+                                   "quality_mp4": 5, "output_dir": "/does/not/exist",
+                                   "language": "de"}))
         loaded = settings.load()
         self.assertEqual(loaded["format"], settings.DEFAULTS["format"])
         self.assertEqual(loaded["quality_mp3"], "320")
         self.assertEqual(loaded["quality_mp4"], settings.DEFAULTS["quality_mp4"])
         self.assertEqual(loaded["output_dir"], "")
+        self.assertEqual(loaded["language"], "auto")
 
     def test_save_failure_is_silent(self):
         with mock.patch.object(settings.os, "makedirs", side_effect=OSError):

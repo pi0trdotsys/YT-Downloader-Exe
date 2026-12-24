@@ -23,7 +23,7 @@ Paste a link, choose the format and quality, and the file lands in your Download
 
 | Paste a link | Downloading | Done |
 |:---:|:---:|:---:|
-| <img src="img/gui-ready.png" width="280" alt="Window with a pasted link, the video title below it, MP3 selected at 192 kbps and a red Download button"> | <img src="img/gui-downloading.png" width="280" alt="Download in progress: 42%, speed, time left and a Cancel button"> | <img src="img/gui-done.png" width="280" alt="Finished download: 100%, the name of the saved file and an Open folder link"> |
+| <img src="img/en/gui-ready.png" width="280" alt="Window with a pasted link, the video title below it, MP3 selected at 192 kbps and a red Download button"> | <img src="img/en/gui-downloading.png" width="280" alt="Download in progress: 42%, speed, time left and a Cancel button"> | <img src="img/en/gui-done.png" width="280" alt="Finished download: 100%, the name of the saved file and an Open folder link"> |
 
 ## Features
 
@@ -36,6 +36,7 @@ Paste a link, choose the format and quality, and the file lands in your Download
 - **Remembers your choices:** the last format, the quality for each format and the folder, with an **Open folder** shortcut when the file is ready.
 - **Little setup:** on Windows and Linux ffmpeg is downloaded by itself on first use.
 - **Restricted videos:** a `cookies.txt` file next to the program is used automatically, for example for age-restricted videos.
+- **Polish and English:** the app follows your system language, and a small switch in the window changes it at once.
 - **Dark theme:** also on the Windows title bar, and sharp on HiDPI screens.
 
 ## Getting started
@@ -93,7 +94,7 @@ pyinstaller --noconfirm --onefile --name yt --paths . YT-downloader/yt.py
 python YT-downloader/yt.py "https://www.youtube.com/watch?v=XXXXXXXXXXX" -f mp3 -o music
 ```
 
-`-f` is the format (`mp3` or `mp4`) and `-o` is the folder (the current one by default). Without a link or format the program asks for them. The quality is fixed here: 192 kbps for MP3 and the best available for MP4. The downloaded `yt-…` files take the same options.
+`-f` is the format (`mp3` or `mp4`) and `-o` is the folder (the current one by default). Without a link or format the program asks for them. `--lang pl` or `--lang en` sets the language of the messages; by default it is the one chosen in the window. The quality is fixed here: 192 kbps for MP3 and the best available for MP4. The downloaded `yt-…` files take the same options.
 
 ### ffmpeg
 
@@ -133,6 +134,7 @@ The window tests need a display and are skipped without one. GitHub Actions runs
 | `YT-downloader/yt.py` | console version |
 | `downloader.py` | downloading and ffmpeg, shared by both |
 | `settings.py` | saved settings |
+| `i18n.py` | every text in English and Polish |
 
 Suggestions and improvements are welcome: open an issue or a pull request.
 
@@ -142,7 +144,7 @@ Stable, with low activity. Known limitations:
 
 - The builds are not signed, so Windows and macOS show a warning on the first start.
 - yt-dlp is built into the executables. When YouTube changes something and downloads stop working, you need a newer release. The window tells you when a newer yt-dlp is out, and a click on that line opens the releases page.
-- The interface is in English only.
+- Error messages that come from yt-dlp itself are in English only.
 
 ## License
 
