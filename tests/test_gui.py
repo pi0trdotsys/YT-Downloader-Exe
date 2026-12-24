@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -127,6 +128,11 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertGreater(after, before)
         geometry.assert_called_once_with(f"{self.gui.px(self.gui.WIDTH)}x{after}")
 
+    def test_nothing_is_wider_than_the_window(self):
+        self.app.show_update_notice("2099.1.1")
+        self.root.update_idletasks()
+        self.assertLessEqual(self.root.winfo_reqwidth(), self.gui.px(self.gui.WIDTH))
+
     def test_update_advice_depends_on_how_the_app_runs(self):
         self.app.show_update_notice("2099.1.1")
         self.assertIn("pip install -U yt-dlp", self.app.update_label.cget("text"))
@@ -157,6 +163,48 @@ class GuiSmokeTests(unittest.TestCase):
         with mock.patch.object(app, "_clipboard_text", return_value="just some text"):
             app.maybe_prefill_from_clipboard()
         self.assertEqual(app.url_var.get(), "")
+
+    def seconds_until_closed(self, screen):
+        self.root.after(10_000, screen.destroy)  # do not wait forever if it stays open
+        begin = time.perf_counter()
+        self.root.wait_window(screen)
+        return time.perf_counter() - begin
+
+    def test_start_screen_closes_by_itself(self):
+        screen = self.gui.StartScreen(self.root, self.app.logo)
+        self.assertLess(self.seconds_until_closed(screen), 5)
+        self.assertIsNotNone(screen.started)  # it was really shown
+
+    def test_start_screen_closes_after_a_drawing_error(self):
+        screen = self.gui.StartScreen(self.root, self.app.logo)
+        with (mock.patch.object(screen, "draw", side_effect=ValueError("boom")),
+              mock.patch.object(self.root, "report_callback_exception") as report):
+            self.assertLess(self.seconds_until_closed(screen), 5)
+        report.assert_called()
+
+    def test_click_or_key_closes_the_start_screen(self):
+        screen = self.gui.StartScreen(self.root, self.app.logo)
+        screen.DURATION = 60_000
+        self.assertIn("close", self.root.bind_all("<Key>"))
+        # Click on the first frame, when the window is certainly open.
+        with mock.patch.object(screen, "draw",
+                               side_effect=lambda _ms: screen.event_generate("<Button-1>")):
+            self.assertLess(self.seconds_until_closed(screen), 5)
+        self.assertEqual(self.root.bind_all("<Key>"), "")
+
+    def test_start_screen_ends_on_the_header_logo(self):
+        logo = self.app.logo
+        screen = self.gui.StartScreen(self.root, logo)
+        self.root.update_idletasks()
+        screen.draw(screen.DURATION)
+        offset = (logo.winfo_rootx() - screen.winfo_rootx(),
+                  logo.winfo_rooty() - screen.winfo_rooty())
+        play = logo.coords(logo.find_all()[-1])
+        for i, value in enumerate(screen.coords(screen.arrow)):
+            self.assertAlmostEqual(value, play[i] + offset[i % 2], delta=1)
+
+    def test_animation_setting_can_be_read(self):
+        self.assertIsInstance(self.gui.animations_enabled(), bool)
 
 
 if __name__ == "__main__":
