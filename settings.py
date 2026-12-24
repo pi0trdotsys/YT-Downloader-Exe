@@ -1,16 +1,18 @@
-"""Tiny JSON settings store (last format, quality and folder)."""
+"""Tiny JSON settings store (last format, quality, folder and language)."""
 
 import json
 import os
 import sys
 
 import downloader
+import i18n
 
 DEFAULTS = {
     "format": "mp3",
     "quality_mp3": downloader.DEFAULT_QUALITY["mp3"],
     "quality_mp4": downloader.DEFAULT_QUALITY["mp4"],
     "output_dir": "",
+    "language": "auto",
 }
 
 
@@ -35,6 +37,8 @@ def _valid(key, value):
         return value in downloader.MP4_QUALITIES
     if key == "output_dir":
         return isinstance(value, str) and (value == "" or os.path.isdir(value))
+    if key == "language":
+        return value in i18n.CHOICES
     return False
 
 

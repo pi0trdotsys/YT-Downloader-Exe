@@ -1,9 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 
 
 a = Analysis(
     ['yt.py'],
-    pathex=[],
+    pathex=[os.path.dirname(SPECPATH)],  # the shared modules
     binaries=[],
     datas=[],
     hiddenimports=[],
@@ -35,5 +36,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['yt.ico'],
+    icon=['../yt.ico'],
 )
