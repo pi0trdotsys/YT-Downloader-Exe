@@ -71,7 +71,13 @@ TEXTS = {
     "time_left": {"en": "ETA {seconds}s", "pl": "zostało {seconds} s"},
     "time_left_unknown": {"en": "ETA --", "pl": "zostało --"},
     "speed_unknown": {"en": "N/A", "pl": "b.d."},
-    # Newer yt-dlp
+    # Newer app or yt-dlp
+    "new_app": {
+        "en": "Version {latest} is out, you have {current}. "
+              "Click here to see what is new and download it.",
+        "pl": "Jest nowa wersja {latest}, a masz {current}. "
+              "Kliknij tutaj, żeby zobaczyć zmiany i ją pobrać.",
+    },
     "update_app": {
         "en": "yt-dlp {latest} is out, this app uses {current}. "
               "If downloads fail, click here to look for a newer app.",

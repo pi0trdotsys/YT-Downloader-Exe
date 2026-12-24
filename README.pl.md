@@ -32,7 +32,7 @@ Wklejasz link, wybierasz format i jakość, a plik trafia do folderu Pobrane. To
 - **Sprytne pole linku:** skopiowany link z YouTube wpisuje się sam, tytuł i długość widać przed pobraniem, a błędy już w trakcie pisania. Menu pod prawym przyciskiem ma opcje Wytnij, Kopiuj i Wklej.
 - **Jeden link, jeden film:** z linku z `&list=` pobiera się jeden film, a nie cała playlista.
 - **Czytelny postęp:** procent, prędkość i pozostały czas w oknie, a procent także w jego tytule. Enter zaczyna pobieranie, a Esc je przerywa.
-- **Informacja o aktualizacji:** gdy wyjdzie nowszy yt-dlp, mówi o tym wiersz na dole okna.
+- **Informacja o aktualizacji:** gdy wyjdzie nowa wersja aplikacji albo nowszy yt-dlp, mówi o tym wiersz na dole okna. Kliknięcie otwiera stronę z listą zmian i plikami do pobrania.
 - **Pamięta Twoje wybory:** ostatni format, jakość dla każdego formatu i folder, a gdy plik jest gotowy, pokazuje skrót **Otwórz folder**.
 - **Prawie bez przygotowań:** na Windowsie i Linuksie ffmpeg pobiera się sam przy pierwszym użyciu.
 - **Filmy z ograniczeniami:** plik `cookies.txt` obok programu jest używany automatycznie, na przykład przy filmach z ograniczeniem wieku.
@@ -107,7 +107,7 @@ Zamiana na MP3 oraz łączenie obrazu z dźwiękiem w MP4 wymagają programu [ff
 ## Prywatność
 
 - Aplikacja łączy się z YouTube, żeby odczytać dane filmu i go pobrać, oraz z GitHubem po ffmpeg (raz, tylko na Windowsie i Linuksie).
-- Przy każdym otwarciu okna aplikacja pyta rejestr pakietów Pythona (PyPI) o numer najnowszej wersji yt-dlp. Wersja konsolowa tego nie robi.
+- Przy każdym otwarciu okna aplikacja pyta GitHuba o numer swojej najnowszej wersji, a rejestr pakietów Pythona (PyPI) o najnowszą wersję yt-dlp. Wersja konsolowa tego nie robi.
 - Gdy pole linku jest puste, a Ty przechodzisz do okna, aplikacja sprawdza, czy w schowku jest link z YouTube. Resztę zawartości schowka ignoruje.
 - Ustawienia zostają na Twoim komputerze, w pliku `YT-Downloader/settings.json` w folderze użytkownika.
 - Plik `cookies.txt` może zawierać Twoją sesję logowania, więc nikomu go nie udostępniaj.
