@@ -1,9 +1,11 @@
 import ctypes
+import math
 import os
 import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from tkinter import filedialog
@@ -107,6 +109,29 @@ def rounded_points(x1, y1, x2, y2, r):
         x1 + r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y2 - r, x1, y1 + r,
         x1, y1 + r, x1, y1,
     ]
+
+
+# Left brace of the NullPointer Studio mark in its 240 x 180 box (use with smooth=True).
+STUDIO_BRACE = (
+    (54, 8), (32, 8), (32, 30), (32, 30), (32, 68), (32, 68), (32, 90), (10, 90), (10, 90),
+    (32, 90), (32, 112), (32, 112), (32, 150), (32, 150), (32, 172), (54, 172),
+)
+
+
+def draw_studio_mark(canvas, x, y, height, color):
+    """Draw the NullPointer Studio mark, an N in braces, and return its items."""
+    k = height / 180
+    lines = [
+        canvas.create_line([(x + u * k, y + v * k) for u, v in points], smooth=smooth,
+                           fill=color, width=max(1, 14 * k), capstyle="round", joinstyle="round")
+        for points, smooth in (
+            (STUDIO_BRACE, True),
+            ([(240 - u, v) for u, v in STUDIO_BRACE], True),
+            ([(68, 153), (68, 33), (172, 153), (172, 33)], False),
+        )
+    ]
+    box = x + 162 * k, y + 153 * k, x + 182 * k, y + 173 * k
+    return [*lines, canvas.create_oval(box, fill=color, outline="")]
 
 
 class RoundedButton(tk.Canvas):
@@ -254,6 +279,118 @@ class ProgressBar(tk.Canvas):
         self._spin = self.after(25, self._tick)
 
 
+def animations_enabled():
+    """False when animations are turned off in the Windows settings."""
+    enabled = ctypes.c_int(1)
+    if sys.platform == "win32":
+        try:  # SPI_GETCLIENTAREAANIMATION
+            ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0)
+        except (AttributeError, OSError):
+            pass
+    return bool(enabled.value)
+
+
+def _phase(ms, start, end):
+    """Progress from 0 to 1 between two moments, with a soft start and stop."""
+    t = min(1.0, max(0.0, (ms - start) / (end - start)))
+    return t * t * (3 - 2 * t)
+
+
+def _blend(a, b, t):
+    """Color between a and b, because a canvas has no transparency."""
+    parts = ((int(a[i:i + 2], 16), int(b[i:i + 2], 16)) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in parts)
+
+
+class StartScreen(tk.Canvas):
+    """Covers the window for 0.9 s: the play button turns into a download arrow and back, then
+    flies to its place in the header. The app already works underneath, so nothing waits for
+    it, and a click or a key closes it at once."""
+
+    DURATION = 900  # ms
+
+    def __init__(self, root, logo):
+        super().__init__(root, bg=BG, highlightthickness=0, bd=0)
+        self.logo = logo  # the header logo, where the animation ends
+        self.started = None
+        self.studio = []
+        self.box = self.create_polygon(0, 0, 0, 0, smooth=True)
+        self.arrow = self.create_polygon(0, 0, 0, 0)
+        self.track = self.create_line(0, 0, 0, 0, capstyle="round")
+        self.bar = self.create_line(0, 0, 0, 0, capstyle="round")
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.bind("<Button-1>", self.close)
+        self.bind_all("<Key>", self.close)
+        self._job = self.after(1, self._tick)
+
+    def _tick(self):
+        # Planned before drawing, so an error in draw() cannot leave the window covered.
+        self._job = self.after(15, self._tick)
+        if self.started is None:
+            if not self.winfo_viewable():
+                return
+            self.started = time.perf_counter()
+        ms = (time.perf_counter() - self.started) * 1000
+        if ms < self.DURATION:
+            self.draw(ms)
+        else:
+            self.close()
+
+    def draw(self, ms):
+        width, height = self.winfo_width(), self.winfo_height()
+        fly = _phase(ms, 740, 900)
+        # Pop in slightly too big; the flight ends at the size of the header logo.
+        pop = 0.6 + 0.43 * _phase(ms, 0, 160) - 0.03 * _phase(ms, 140, 230)
+        k = SCALE * pop * (3.4 - 2.4 * fly)
+        x, y = width / 2, height * 0.42
+        x += (self.logo.winfo_rootx() - self.winfo_rootx() + px(22) - x) * fly
+        y += (self.logo.winfo_rooty() - self.winfo_rooty() + px(22) - y) * fly
+        color = _blend(BG, ACCENT, _phase(ms, 0, 120))
+        self.coords(self.box, *rounded_points(x - 21 * k, y - 16 * k, x + 21 * k, y + 16 * k,
+                                              11 * k))
+        self.itemconfig(self.box, fill=color, outline=color)
+
+        # Play (0) turns into a download arrow (1), which hops while the bar below it fills.
+        turn = _phase(ms, 210, 390) - _phase(ms, 740, 880)
+        lift = 4 * turn + 3 * math.sin(math.pi * _phase(ms, 390, 640))
+        cos, sin = math.cos(math.pi / 2 * turn), math.sin(math.pi / 2 * turn)
+        points = []
+        for u, v in ((-4.3, -7), (-4.3, 7), (8.7, 0)):  # turned around its middle
+            points += [x + k * (0.3 + u * cos - v * sin), y + k * (u * sin + v * cos - lift)]
+        self.coords(self.arrow, *points)
+        self.itemconfig(self.arrow, fill=_blend(color, "#ffffff", _phase(ms, 40, 160)))
+        glow = _phase(ms, 300, 400) - _phase(ms, 740, 800)
+        filled = _phase(ms, 390, 640)
+        for item, length, light in ((self.track, 1, 0.35), (self.bar, filled, 1)):
+            self.coords(item, x - 8 * k, y + 9.5 * k, x + (16 * length - 8) * k, y + 9.5 * k)
+            self.itemconfig(item, width=2.8 * k, fill=_blend(color, "#ffffff", light * glow),
+                            state="normal" if length else "hidden")
+
+        if not self.studio:
+            self.studio = self._add_studio(width, height)
+        shown = _phase(ms, 120, 380) - _phase(ms, 740, 880)
+        for item in self.studio:
+            self.itemconfig(item, fill=_blend(BG, TEXT, shown))
+
+    def _add_studio(self, width, height):
+        name = self.create_text(0, 0, text="NullPointer Studio", font=(FONT, 11), anchor="w")
+        left, _top, right, _bottom = self.bbox(name)
+        x, y = (width - (right - left) - px(41)) / 2, height - px(48)
+        self.coords(name, x + px(41), y + px(12))
+        return [*draw_studio_mark(self, x, y, px(24), BG), name]
+
+    def close(self, _event=None):
+        if self._job is not None:
+            self.destroy()
+
+    def destroy(self):
+        if self._job is not None:  # also when the whole window closes during the animation
+            self.after_cancel(self._job)
+            self._job = None
+            self.unbind_all("<Key>")
+        super().destroy()
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -290,10 +427,7 @@ class App:
         )
         self.main_button.pack(padx=px(PAD), pady=(px(20), 0))
         self._build_progress()
-        tk.Label(
-            root, text=FOOTER,
-            bg=BG, fg=MUTED, font=(FONT, 8),
-        ).pack(pady=(px(14), px(12)))
+        self._build_footer()
         self.update_label = tk.Label(  # shown only when there is something to say
             root, bg=BG, fg=SUBTLE, font=(FONT, 8), wraplength=px(INNER),
         )
@@ -326,6 +460,7 @@ class App:
             [px(v) for v in (18, 15, 18, 29, 31, 22)], fill="#ffffff", outline="#ffffff"
         )
         logo.pack(side="left")
+        self.logo = logo
         titles = tk.Frame(header, bg=BG)
         titles.pack(side="left", padx=px(14))
         tk.Label(titles, text="YT Downloader", bg=BG, fg=TEXT,
@@ -438,6 +573,16 @@ class App:
         self.open_label = tk.Label(bottom, text="Open folder", bg=CARD, fg=ACCENT,
                                    font=(FONT, 10, "underline"), cursor="hand2")
         self.open_label.bind("<Button-1>", lambda _e: self.open_folder())
+
+    def _build_footer(self):
+        footer = tk.Frame(self.root, bg=BG)
+        footer.pack(fill="x", padx=px(PAD), pady=(px(14), px(12)))
+        tk.Label(footer, text=FOOTER, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left")
+        tk.Label(footer, text="NullPointer Studio", bg=BG, fg=MUTED,
+                 font=(FONT, 8)).pack(side="right")
+        mark = tk.Canvas(footer, width=px(24), height=px(18), bg=BG, highlightthickness=0, bd=0)
+        draw_studio_mark(mark, 0, 0, px(18), MUTED)
+        mark.pack(side="right", padx=(0, px(6)))
 
     # -- helpers --------------------------------------------------------------
     def _folder_text(self):
@@ -735,5 +880,7 @@ if __name__ == "__main__":
     enable_hidpi()
     root = tk.Tk()
     init_scale(root)
-    App(root)
+    app = App(root)
+    if animations_enabled():
+        StartScreen(root, app.logo)
     root.mainloop()
