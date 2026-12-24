@@ -41,6 +41,7 @@ class GuiSmokeTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.set_newer_yt_dlp(return_value=None)  # tests never ask PyPI
+        self.set_newer("newer_app", return_value=None)  # or GitHub
         system = mock.patch.object(i18n, "system_language", return_value="en")
         system.start()
         self.addCleanup(system.stop)
@@ -53,7 +54,10 @@ class GuiSmokeTests(unittest.TestCase):
         self.app = self.gui.App(self.root)
 
     def set_newer_yt_dlp(self, **kwargs):
-        patcher = mock.patch.object(self.gui.downloader, "newer_yt_dlp", **kwargs)
+        self.set_newer("newer_yt_dlp", **kwargs)
+
+    def set_newer(self, name, **kwargs):
+        patcher = mock.patch.object(self.gui.downloader, name, **kwargs)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -231,6 +235,31 @@ class GuiSmokeTests(unittest.TestCase):
         self.set_newer_yt_dlp(side_effect=OSError("no network"))
         self.app.check_yt_dlp()
         self.assertTrue(self.app.events.empty())
+
+    def test_newer_app_comes_before_a_newer_yt_dlp(self):
+        self.set_newer("newer_app", return_value="99.0.0")
+        self.set_newer_yt_dlp(return_value="2099.1.1")
+        self.app.check_yt_dlp()
+        self.assertEqual(self.app.events.get_nowait(), ("app", "99.0.0"))
+        self.assertTrue(self.app.events.empty())
+
+    def test_failed_app_check_still_looks_for_yt_dlp(self):
+        self.set_newer("newer_app", side_effect=OSError("GitHub limit"))
+        self.set_newer_yt_dlp(return_value="2099.1.1")
+        self.app.check_yt_dlp()
+        self.assertEqual(self.app.events.get_nowait(), ("yt-dlp", "2099.1.1"))
+
+    def test_newer_app_opens_the_releases_page(self):
+        app = self.app
+        with mock.patch.object(self.gui.version, "APP_VERSION", "1.2.0"):
+            app.events.put(("app", "99.0.0"))
+            app.poll_events()
+        text = app.update_label.cget("text")
+        self.assertIn("99.0.0", text)
+        self.assertIn("1.2.0", text)
+        self.assertEqual(str(app.update_label.cget("cursor")), "hand2")
+        self.root.update_idletasks()
+        self.assertLessEqual(self.root.winfo_reqwidth(), self.gui.px(self.gui.WIDTH))
 
     def test_clipboard_youtube_link_is_prefilled(self):
         app = self.app

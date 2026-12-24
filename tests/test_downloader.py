@@ -243,6 +243,25 @@ class YtDlpUpdateTests(LocalServerTestCase):
             downloader.newer_yt_dlp("http://127.0.0.1:1/json")
 
 
+class AppUpdateTests(LocalServerTestCase):
+    def check(self, tag, ours):
+        from unittest import mock
+
+        url = self.serve({"latest": json.dumps({"tag_name": tag}).encode()}) + "latest"
+        with mock.patch.object(downloader.version, "APP_VERSION", ours):
+            return downloader.newer_app(url)
+
+    def test_newer_release_is_returned_without_the_v(self):
+        self.assertEqual(self.check("v1.10.0", "1.9.2"), "1.10.0")
+
+    def test_same_or_older_release_is_ignored(self):
+        self.assertIsNone(self.check("v1.2.0", "1.2.0"))
+        self.assertIsNone(self.check("v1.1.0", "1.2.0"))
+
+    def test_running_from_source_asks_nothing(self):
+        self.assertIsNone(downloader.newer_app("http://127.0.0.1:1/latest"))
+
+
 class QualityAndUrlTests(unittest.TestCase):
     def test_mp3_quality(self):
         opts = downloader.build_options("mp3", "out", quality="320")

@@ -15,6 +15,7 @@ import zipfile
 
 import yt_dlp
 
+import version
 from i18n import decimal, t
 
 FORMATS = ("mp3", "mp4")
@@ -30,6 +31,7 @@ FFMPEG_TOOLS = (
 # GUI apps started from Finder/launchers often miss Homebrew in PATH.
 EXTRA_BIN_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 YT_DLP_PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
+APP_RELEASE_URL = "https://api.github.com/repos/pi0trdotsys/YT-Downloader-Exe/releases/latest"
 
 
 class Cancelled(Exception):
@@ -80,15 +82,30 @@ def _version_numbers(version):
     return tuple(int(n) for n in match.group().split(".")) if match else ()
 
 
+def _fetch_json(url):
+    opts = {"quiet": True, "no_warnings": True, "socket_timeout": 10}
+    with yt_dlp.YoutubeDL(opts, auto_init=False) as ydl, ydl.urlopen(url) as response:
+        return json.load(response)
+
+
+def newer_app(url=APP_RELEASE_URL):
+    """Latest release of this app if it is newer than the running one, else None.
+
+    A copy run from source has no version, so it asks nothing. Raises like newer_yt_dlp.
+    """
+    if not version.APP_VERSION:
+        return None
+    latest = _fetch_json(url)["tag_name"].removeprefix("v")
+    return latest if _version_numbers(latest) > _version_numbers(version.APP_VERSION) else None
+
+
 def newer_yt_dlp(url=YT_DLP_PYPI_URL):
     """Latest yt-dlp release if it is newer than the one in use, else None.
 
     Uses yt-dlp's own networking, so proxies and certificates work as they do for
     downloads. Raises if PyPI cannot be reached or its answer makes no sense.
     """
-    opts = {"quiet": True, "no_warnings": True, "socket_timeout": 10}
-    with yt_dlp.YoutubeDL(opts, auto_init=False) as ydl, ydl.urlopen(url) as response:
-        latest = json.load(response)["info"]["version"]
+    latest = _fetch_json(url)["info"]["version"]
     return latest if _version_numbers(latest) > _version_numbers(yt_dlp_version()) else None
 
 

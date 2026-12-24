@@ -12,6 +12,7 @@ from tkinter import filedialog
 
 import downloader
 import settings
+import version
 from i18n import CHOICES, set_language, t
 
 # --- Palette -----------------------------------------------------------------
@@ -721,21 +722,26 @@ class App:
 
     def check_yt_dlp(self):
         """Runs in its own thread. Offline or without a usable answer nothing changes."""
-        try:
-            latest = downloader.newer_yt_dlp()
-        except Exception:
-            return
-        if latest:
-            self.events.put(("yt-dlp", latest))
+        for kind, newer in (("app", downloader.newer_app), ("yt-dlp", downloader.newer_yt_dlp)):
+            try:
+                latest = newer()
+            except Exception:
+                continue
+            if latest:  # a newer app brings a newer yt-dlp too, so one line is enough
+                self.events.put((kind, latest))
+                return
 
-    def show_update_notice(self, latest):
-        key = "update_pip"
-        if getattr(sys, "frozen", False):  # yt-dlp is built in, only a newer app has a newer one
+    def show_update_notice(self, latest, app=False):
+        key, current = "update_pip", downloader.yt_dlp_version()
+        if app:
+            key, current = "new_app", version.APP_VERSION
+        elif getattr(sys, "frozen", False):  # yt-dlp is built in, only a newer app has a newer one
             key = "update_app"
+        if key != "update_pip":
             self.update_label.config(cursor="hand2")
             self.update_label.bind("<Button-1>", lambda _e: webbrowser.open(RELEASES_URL))
         self._show(self.update_label,
-                   lambda: t(key, latest=latest, current=downloader.yt_dlp_version()))
+                   lambda: t(key, latest=latest, current=current))
         self.update_label.pack(pady=(0, px(12)))
         self._fit_height()
 
@@ -876,8 +882,8 @@ class App:
                         self.show_progress(*payload)
                 elif kind == "info":
                     self.show_info(*payload)
-                elif kind == "yt-dlp":
-                    self.show_update_notice(payload)
+                elif kind in ("app", "yt-dlp"):
+                    self.show_update_notice(payload, app=kind == "app")
                 elif kind == "phase":
                     self.phase = payload
                     if not self.cancelling:
