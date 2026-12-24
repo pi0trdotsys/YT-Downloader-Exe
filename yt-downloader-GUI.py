@@ -473,7 +473,7 @@ class App:
         self._show(tagline, lambda: t("tagline"))
         tagline.pack(anchor="w")
         self.language_var = tk.StringVar(value=self.settings["language"])
-        self.language_toggle = Segmented(header, self.language_var, CHOICES, width=132, height=28,
+        self.language_toggle = Segmented(header, self.language_var, CHOICES, width=156, height=28,
                                          accent=BORDER, font_size=8)
         self.language_toggle.pack(side="right", anchor="n", pady=(px(6), 0))
         self.language_var.trace_add("write", self._on_language_change)

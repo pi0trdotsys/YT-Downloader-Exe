@@ -29,7 +29,7 @@ TEXTS = {
     "select_all": {"en": "Select all", "pl": "Zaznacz wszystko"},
     "footer": {
         "en": "For personal use only  •  ffmpeg is downloaded once on first use",
-        "pl": "Tylko do użytku osobistego  •  ffmpeg pobierze się raz, przy pierwszym użyciu",
+        "pl": "Tylko do użytku osobistego  •  ffmpeg pobierze się jednorazowo",
     },
     "footer_mac": {
         "en": "For personal use only  •  ffmpeg is required (brew install ffmpeg)",
