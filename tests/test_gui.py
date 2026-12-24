@@ -16,6 +16,8 @@ except ImportError:  # Python built without Tk
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import i18n  # noqa: E402
+
 
 def load_gui():
     spec = importlib.util.spec_from_file_location(
@@ -39,6 +41,10 @@ class GuiSmokeTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.set_newer_yt_dlp(return_value=None)  # tests never ask PyPI
+        system = mock.patch.object(i18n, "system_language", return_value="en")
+        system.start()
+        self.addCleanup(system.stop)
+        self.addCleanup(i18n.set_language, "en")
         try:
             self.root = tk.Tk()
         except tk.TclError as e:  # headless machine without a display
@@ -81,6 +87,78 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertFalse(self.app.busy)
         self.app.url_var.set("")
         self.assertEqual(str(self.app.url_entry.cget("highlightbackground")), self.gui.BORDER)
+
+    def widget_texts(self):
+        """Everything the window says, apart from the language toggle and the user's folder."""
+        texts, waiting = [self.root.title()], [self.root]
+        while waiting:
+            widget = waiting.pop()
+            waiting += widget.winfo_children()
+            if widget in (self.app.language_toggle, self.app.folder_button):
+                continue
+            if isinstance(widget, tk.Label):
+                texts.append(widget.cget("text"))
+            elif isinstance(widget, tk.Canvas):
+                texts += [widget.itemcget(item, "text") for item in widget.find_all()
+                          if widget.type(item) == "text"]
+            elif isinstance(widget, tk.Menu):
+                texts += [widget.entrycget(i, "label") for i in range(widget.index("end") + 1)
+                          if widget.type(i) == "command"]
+        return texts
+
+    def test_language_changes_every_text_at_once(self):
+        app = self.app
+        app.format_var.set("mp4")
+        app.url_var.set("not a link")
+        app.show_update_notice("2099.1.1")
+        english = self.widget_texts()
+        app.language_var.set("pl")
+        polish = self.widget_texts()
+        same = {"YT Downloader", "FORMAT", "NullPointer Studio", "MP3", "MP4", "0%", "",
+                "1080P", "720P", "480P"}
+        self.assertEqual({a for a, b in zip(english, polish, strict=True) if a == b}, same)
+        self.assertIn("Pobierz", polish)
+        self.assertIn("MAKS.", polish)
+        self.assertIn("Zaznacz wszystko", polish)
+        app.language_var.set("auto")  # the system is in English here
+        self.assertEqual(self.widget_texts(), english)
+
+    def test_language_changes_during_a_download(self):
+        app = self.app
+        app._set_busy(True)
+        app.show_progress(42.0, 2.5 * 1048576, 5)
+        app.language_var.set("pl")
+        self.assertEqual(app.main_button.itemcget(app.main_button.label, "text"), "Anuluj")
+        self.assertEqual(app.status_label.cget("text"), "Pobieranie...")
+        self.assertEqual(app.detail_label.cget("text"), "2,50 MiB/s   •   zostało 5 s")
+        self.assertEqual(app.percent_label.cget("text"), "42%")
+        self.assertEqual(self.root.title(), "42% - YT Downloader")
+
+    def test_language_is_remembered(self):
+        self.app.language_var.set("pl")
+        second = self.gui.App(tk.Toplevel(self.root))
+        self.assertEqual(second.language_var.get(), "pl")
+        self.assertIn("Wklej link", second.status_label.cget("text"))
+
+    def test_texts_fit_in_both_languages(self):
+        app = self.app
+        app.format_var.set("mp4")
+        app._set_busy(True)
+        app.show_progress(100.0, 999.99 * 1048576, 99999)
+        app.show_update_notice("2099.1.1")
+        app.open_label.pack(side="right")
+        for language in ("en", "pl"):
+            app.language_var.set(language)
+            for key in ("setting_up_ffmpeg", "ready"):
+                app._set_status(lambda key=key: i18n.t(key))
+                self.root.update_idletasks()
+                self.assertLessEqual(self.root.winfo_reqwidth(), self.gui.px(self.gui.WIDTH))
+            for toggle in (app.quality_toggle, app.language_toggle, app.format_toggle):
+                cell = toggle.w / len(toggle.values)
+                for item in toggle.find_all():
+                    if toggle.type(item) == "text":
+                        left, _top, right, _bottom = toggle.bbox(item)
+                        self.assertLessEqual(right - left, cell - 2 * self.gui.px(4))
 
     def test_quality_options_follow_format_and_are_remembered(self):
         app = self.app
