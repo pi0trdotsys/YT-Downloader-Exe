@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog
 
 import downloader
@@ -35,6 +36,7 @@ FOOTER = "For personal use only  \u2022  " + (
     if sys.platform == "darwin"
     else "ffmpeg is downloaded once on first use"
 )
+RELEASES_URL = "https://github.com/pi0trdotsys/YT-Downloader-Exe/releases/latest"
 WIDTH = 620
 PAD = 28
 INNER = WIDTH - 2 * PAD
@@ -292,6 +294,9 @@ class App:
             root, text=FOOTER,
             bg=BG, fg=MUTED, font=(FONT, 8),
         ).pack(pady=(px(14), px(12)))
+        self.update_label = tk.Label(  # shown only when there is something to say
+            root, bg=BG, fg=SUBTLE, font=(FONT, 8), wraplength=px(INNER),
+        )
 
         root.update_idletasks()
         height = root.winfo_reqheight()
@@ -308,6 +313,7 @@ class App:
         self.url_entry.focus_set()
         root.after(300, self.maybe_prefill_from_clipboard)
         root.after(POLL_MS, self.poll_events)
+        threading.Thread(target=self.check_yt_dlp, daemon=True).start()
 
     # -- layout ---------------------------------------------------------------
     def _build_header(self):
@@ -517,6 +523,29 @@ class App:
         text = result["title"] + (f"   ({extra})" if extra else "")
         self.info_label.config(text=text if len(text) <= 80 else text[:77] + "...", fg=SUBTLE)
 
+    def check_yt_dlp(self):
+        """Runs in its own thread. Offline or without a usable answer nothing changes."""
+        try:
+            latest = downloader.newer_yt_dlp()
+        except Exception:
+            return
+        if latest:
+            self.events.put(("yt-dlp", latest))
+
+    def show_update_notice(self, latest):
+        text = f"yt-dlp {latest} is out, this app uses {downloader.yt_dlp_version()}. "
+        if getattr(sys, "frozen", False):  # yt-dlp is built in, only a newer app has a newer one
+            text += "If downloads fail, click here to look for a newer app."
+            self.update_label.config(cursor="hand2")
+            self.update_label.bind("<Button-1>", lambda _e: webbrowser.open(RELEASES_URL))
+        else:
+            text += "Update it with: pip install -U yt-dlp"
+        self.update_label.config(text=text)
+        self.update_label.pack(pady=(0, px(12)))
+        # The window has a fixed size: make it taller by the new line.
+        self.root.update_idletasks()
+        self.root.geometry(f"{px(WIDTH)}x{self.root.winfo_reqheight()}")
+
     def _on_format_change(self, *_):
         fmt = self.format_var.get()
         values, labels = QUALITY_CHOICES[fmt]
@@ -653,6 +682,8 @@ class App:
                         self.show_progress(*payload)
                 elif kind == "info":
                     self.show_info(*payload)
+                elif kind == "yt-dlp":
+                    self.show_update_notice(payload)
                 elif kind == "phase":
                     self.phase = payload
                     if not self.cancelling:
